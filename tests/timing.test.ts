@@ -33,6 +33,13 @@ describe("return end dates", () => {
     expect(history[20]!.volatile.signals.vol21).toBeUndefined();
   });
 
+  it("the series waits for the confirmation days, the snapshot does not", () => {
+    // The shock lands on day 85. Entering volatile takes 2 days.
+    const history = classifyRegimeSeries(market(95));
+    expect(detectAllRegimes(market(86)).volatile.active).toBe(true);
+    expect(history.slice(84, 87).map((day) => day.volatile.active)).toEqual([false, false, true]);
+  });
+
   it.each([260, 521])("snapshot of %i days grades today as the series does, and ranks it against past days on their own", (n) => {
     const data = market(n);
     const snapshot = detectAllRegimes(data);
@@ -41,6 +48,8 @@ describe("return end dates", () => {
     const past = Array.from({ length: Math.min(504, n - 1) }, (_, k) => detectAllRegimesRaw(market(n - 1 - k)));
     for (const rt of REGIME_TYPES) {
       expect(snapshot[rt].score, rt).toBe(lastDay[rt].score);
+      expect(snapshot[rt].active, rt).toBe(snapshot[rt].severity !== "off");
+      expect(snapshot[rt].signals.rawScore, rt).toBe(today[rt].score);
       expect(snapshot[rt].score, rt).toBe(percentileRank(today[rt].score, past.map((day) => day[rt].score)));
     }
   });

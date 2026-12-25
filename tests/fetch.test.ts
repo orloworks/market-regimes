@@ -58,8 +58,29 @@ describe("fetchBenchmarkData", () => {
     stub({ M2: () => new Response("", { status: 503 }) });
     await expect(load()).rejects.toThrow("503");
     await expect(load(false)).resolves.not.toHaveProperty("m2");
-    stub({ M2: () => new Response("<html>\n<p>Sorry</p>\n</html>") });
-    await expect(load()).rejects.toThrow("0 monthly M2 values");
+    const page = Array.from({ length: 20 }, (_, i) => `Sorry ${i}, try again later`).join("\n");
+    stub({ M2: () => new Response(page) });
+    await expect(load()).rejects.toThrow("no usable M2 growth for 2024-01-02");
+  });
+
+  it("rejects when M2 lacks the year-earlier month", async () => {
+    stub({ M2: () => new Response("observation_date,M2SL\n2023-11-01,1012\n2023-12-01,1013") });
+    await expect(load()).rejects.toThrow("no usable M2 growth");
+  });
+
+  it.each([undefined, "key"])("skips a month FRED marks as missing (API key: %s)", async (fredApiKey) => {
+    const months = Array.from({ length: 13 }, (_, i) => ({
+      date: new Date(Date.UTC(2022, 9 + i, 1)).toISOString().slice(0, 10), value: String(1000 + i),
+    }));
+    const observations = [...months, { date: "2023-11-01", value: "." }];
+    stub({
+      M2: () => fredApiKey
+        ? Response.json({ observations })
+        : new Response(["observation_date,M2SL", ...observations.map((o) => `${o.date},${o.value}`)].join("\n")),
+    });
+    const data = await fetchBenchmarkData({ startDate: "2024-01-02", endDate: "2024-01-08", rateLimitMs: 0, fredApiKey });
+    expect(data.m2!.values[0]).toBe(1012);
+    expect(data.m2!.yoyGrowth[0]).toBe(12 / 1000);
   });
 
   it("keeps leading NaN for a ticker that starts inside the range", async () => {

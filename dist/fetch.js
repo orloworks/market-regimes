@@ -54,9 +54,6 @@ async function fetchFredM2(startDate, endDate, apiKey) {
 }
 function buildM2DailySeries(monthlyM2, tradingDates) {
   const monthlyDates = [...monthlyM2.keys()].sort();
-  if (monthlyDates.length < 13) {
-    throw new Error(`FRED returned ${monthlyDates.length} monthly M2 values; year-over-year growth needs 13`);
-  }
   const latestUpTo = (date) => monthlyDates.filter((d) => d <= date).pop();
   const values = [];
   const yoyGrowth = [];
@@ -65,8 +62,10 @@ function buildM2DailySeries(monthlyM2, tradingDates) {
     const yearEarlier = month && latestUpTo(monthsBefore(month, 12));
     const value = month ? monthlyM2.get(month) : NaN;
     const prior = yearEarlier ? monthlyM2.get(yearEarlier) : NaN;
+    const growth = (value - prior) / prior;
+    if (!Number.isFinite(growth)) throw new Error(`FRED returned no usable M2 growth for ${date}`);
     values.push(value);
-    yoyGrowth.push((value - prior) / prior);
+    yoyGrowth.push(growth);
   }
   return { values, yoyGrowth };
 }

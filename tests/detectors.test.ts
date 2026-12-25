@@ -8,6 +8,7 @@ import {
   detectNewsDriven,
   detectAllRegimes,
 } from "../src/detectors";
+import { dailyReturns } from "../src/helpers";
 import type { BenchmarkData } from "../src/types";
 
 function makeFlatData(days: number, price = 100): BenchmarkData {
@@ -226,5 +227,20 @@ describe("detectAllRegimes", () => {
     for (const result of Object.values(detectAllRegimes(makeFlatData(0)))) {
       expect(result).toMatchObject({ active: false, severity: "off", score: 0 });
     }
+  });
+
+  // Steady falls with no -2% day, so the crisis gate stays closed and only the override can fire.
+  it.each([
+    { name: "more than 30% down", days: 100, bondsFall: false, severity: "severe" },
+    { name: "more than 15% down with bonds falling too", days: 50, bondsFall: true, severity: "severe" },
+    { name: "more than 15% down with bonds flat", days: 50, bondsFall: false, severity: "off" },
+  ])("crisis is $severity when $name", ({ days, bondsFall, severity }) => {
+    const data = makeFlatData(300);
+    const prices = [...data.spy.prices];
+    for (let i = 300 - days; i < 300; i++) prices[i] = prices[i - 1]! * (i % 2 ? 0.993 : 0.998);
+    const falling = { prices, opens: prices, returns: dailyReturns(prices) };
+    const { crisis } = detectAllRegimes({ ...data, spy: falling, ...(bondsFall ? { tlt: falling } : {}) });
+    expect(detectCrisis({ ...data, spy: falling }).active).toBe(false);
+    expect(crisis).toMatchObject({ severity, active: severity !== "off" });
   });
 });

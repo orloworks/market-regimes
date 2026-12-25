@@ -6,7 +6,7 @@
  *
  * Usage:
  *   import { fetchBenchmarkData } from "market-regimes/fetch";
- *   const data = await fetchBenchmarkData({ lookbackDays: 504 });
+ *   const data = await fetchBenchmarkData({ lookbackDays: 1150 });
  *   const regimes = detectAllRegimes(data);
  */
 
@@ -30,7 +30,7 @@ interface YahooResponse {
 }
 
 interface FetchOptions {
-  /** Number of calendar days to look back from today. Default: 756 (~3 years / ~504 trading days). */
+  /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) for full history. */
   lookbackDays?: number;
   /** Start date override (ISO string, e.g. "2020-01-01"). Takes precedence over lookbackDays. */
   startDate?: string;
@@ -113,9 +113,6 @@ async function fetchFredM2(startDate: string, endDate: string, apiKey?: string):
 
 function buildM2DailySeries(monthlyM2: Map<string, number>, tradingDates: string[]): M2Series {
   const monthlyDates = [...monthlyM2.keys()].sort();
-  if (monthlyDates.length < 13) {
-    throw new Error(`FRED returned ${monthlyDates.length} monthly M2 values; year-over-year growth needs 13`);
-  }
 
   const latestUpTo = (date: string) => monthlyDates.filter((d) => d <= date).pop();
   const values: number[] = [];
@@ -126,8 +123,11 @@ function buildM2DailySeries(monthlyM2: Map<string, number>, tradingDates: string
     const yearEarlier = month && latestUpTo(monthsBefore(month, 12));
     const value = month ? monthlyM2.get(month)! : NaN;
     const prior = yearEarlier ? monthlyM2.get(yearEarlier)! : NaN;
+    const growth = (value - prior) / prior;
+    // Also catches an HTML page served with status 200 by the CSV endpoint.
+    if (!Number.isFinite(growth)) throw new Error(`FRED returned no usable M2 growth for ${date}`);
     values.push(value);
-    yoyGrowth.push((value - prior) / prior);
+    yoyGrowth.push(growth);
   }
 
   return { values, yoyGrowth };
@@ -188,7 +188,8 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
  *
  * Downloads daily adjusted close prices, aligns to common trading dates,
  * and computes returns. Tickers with shorter histories (VT, TIP, GLD, DBC)
- * get NaN-filled for dates before their inception.
+ * get NaN-filled for dates before their inception. A range that ends before one
+ * of them started rejects.
  *
  * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
  * a missing series would still produce normal-looking but wrong labels.
@@ -198,7 +199,7 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
  * import { fetchBenchmarkData } from "market-regimes/fetch";
  * import { detectAllRegimes } from "market-regimes";
  *
- * const data = await fetchBenchmarkData({ lookbackDays: 756 });
+ * const data = await fetchBenchmarkData({ lookbackDays: 1150 });
  * const regimes = detectAllRegimes(data);
  * ```
  */

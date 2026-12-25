@@ -1,56 +1,30 @@
 /**
- * Time-series classification with percentile-based severity and confirmation logic.
- *
- * Two-pass approach:
- *   Pass 1: Compute raw composite scores for every day in the series.
- *   Pass 2: Percentile-rank each day's score against a trailing window of
- *           prior scores (expanding up to 504 days), assign severity using
- *           uniform thresholds, then apply hysteresis confirmation rules.
- *
- * This ensures the historical regime bands use the same percentile-based
- * severity as the current-day snapshot (detectAllRegimes).
+ * Classify every day of a series: read all days, grade each against the days before it
+ * (gradeAt, shared with the detectAllRegimes snapshot), then apply the confirmation days.
  */
 
-import type { BenchmarkDataWithDates, RegimeResult, RegimeType, Severity } from "./types";
+import type { BenchmarkDataWithDates, RegimeResult, RegimeType } from "./types";
 import { REGIME_TYPES } from "./types";
 import { confirmSeverities } from "./confirmation";
-import { detectAllRegimesRaw, severityFromPercentile, truncateData, PERCENTILE_HISTORY_DAYS } from "./detectors";
-import { percentileRank } from "./helpers";
+import { detectAllRegimesRaw, truncateData } from "./detectors";
+import { gradeAt } from "./grade";
 
-/**
- * Process a multi-year date series sequentially through all detectors.
- *
- * Pass 1: Compute raw composite scores for every day.
- * Pass 2: Percentile-rank each day against a trailing window of prior
- *         scores, assign severity, then apply confirmation/hysteresis.
- */
+/** One result per date, using only data known at that day's close. `score` is the percentile rank (0–1). */
 export function classifyRegimeSeries(
   input: BenchmarkDataWithDates
 ): Array<Record<RegimeType, RegimeResult>> {
   const { dates } = input;
-
-  // ── Pass 1: raw scores for all days ──
-
   const rawByDay = dates.map((_, i) => detectAllRegimesRaw(truncateData(input, dates.length - 1 - i)));
-
-  // ── Pass 2: percentile-rank + confirmation ──
-
   const results = dates.map(() => ({}) as Record<RegimeType, RegimeResult>);
 
   for (const rt of REGIME_TYPES) {
     const readings = rawByDay.map((day) => day[rt]);
-    const percentiles: number[] = [];
-    const proposed = readings.map((raw, i): Severity => {
-      const history = readings.slice(Math.max(0, i - PERCENTILE_HISTORY_DAYS), i).map((r) => r.score);
-      percentiles.push(history.length > 10 ? percentileRank(raw.score, history) : raw.score);
-      if (raw.signals._crisisOverride === 1) return "severe";
-      return raw.active ? severityFromPercentile(percentiles[i]!) : "off";
-    });
-    confirmSeverities(rt, proposed).forEach((severity, i) => {
+    const grades = readings.map((_, i) => gradeAt(readings, i));
+    confirmSeverities(rt, grades.map((g) => g.severity)).forEach((severity, i) => {
       results[i]![rt] = {
         active: severity !== "off",
         severity,
-        score: percentiles[i]!,
+        score: grades[i]!.percentile,
         signals: readings[i]!.signals,
       };
     });

@@ -12,7 +12,7 @@ import type { BenchmarkData } from "../src/types";
 
 function makeFlatData(days: number, price = 100): BenchmarkData {
   const prices = Array.from({ length: days }, () => price);
-  const returns = Array.from({ length: days - 1 }, () => 0);
+  const returns = Array.from({ length: Math.max(0, days - 1) }, () => 0);
   return {
     spy: { prices, opens: prices, returns },
     qqq: { prices, opens: prices, returns },
@@ -67,7 +67,6 @@ describe("detectCrisis", () => {
   it("returns off for flat market", () => {
     const result = detectCrisis(makeFlatData(300));
     expect(result.active).toBe(false);
-    expect(result.severity).toBe("off");
   });
 
   it("returns active for severe drawdown with concentrated selling", () => {
@@ -178,7 +177,6 @@ describe("detectNewsDriven", () => {
   it("returns off for flat market (no gaps)", () => {
     const result = detectNewsDriven(makeFlatData(300));
     expect(result.active).toBe(false);
-    expect(result.severity).toBe("off");
   });
 
   it("detects news-driven conditions with large moves and gaps", () => {
@@ -222,5 +220,11 @@ describe("detectAllRegimes", () => {
     expect(results.qe).toBeDefined();
     expect(results.crisis).toBeDefined();
     expect(results.newsDriven).toBeDefined();
+  });
+
+  it("is off for empty input", () => {
+    for (const result of Object.values(detectAllRegimes(makeFlatData(0)))) {
+      expect(result).toMatchObject({ active: false, severity: "off", score: 0 });
+    }
   });
 });

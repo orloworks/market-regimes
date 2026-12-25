@@ -95,8 +95,9 @@ function rollingKurtosis(returns, window) {
   return result;
 }
 
-// src/detectors.ts
+// src/grade.ts
 var PERCENTILE_HISTORY_DAYS = 504;
+var MIN_HISTORY_DAYS = 11;
 var SEVERITY_PCTILE = { mild: 0.6, moderate: 0.75, severe: 0.9 };
 function severityFromPercentile(pctile) {
   if (pctile >= SEVERITY_PCTILE.severe) return "severe";
@@ -104,6 +105,15 @@ function severityFromPercentile(pctile) {
   if (pctile >= SEVERITY_PCTILE.mild) return "mild";
   return "off";
 }
+function gradeAt(readings, i) {
+  const today = readings[i];
+  const prior = readings.slice(Math.max(0, i - PERCENTILE_HISTORY_DAYS), i).map((r) => r.score);
+  const percentile = prior.length >= MIN_HISTORY_DAYS ? percentileRank(today.score, prior) : 0;
+  if (today.override) return { severity: "severe", percentile };
+  return { severity: today.active ? severityFromPercentile(percentile) : "off", percentile };
+}
+
+// src/detectors.ts
 function truncateData(data, daysBack) {
   if (daysBack <= 0) return data;
   const s = (arr) => arr.slice(0, -daysBack);
@@ -119,7 +129,7 @@ function truncateData(data, daysBack) {
   };
 }
 function detectCrisis(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   const vtPrices = data.vt?.prices ?? [];
   const spyReturns = data.spy.returns;
@@ -181,12 +191,7 @@ function detectCrisis(data) {
   if (Object.values(signals).some((v) => isNaN(v))) {
     return OFF;
   }
-  if (spyDrawdown < -0.15 && spyTltCorr21 > 0.3) {
-    signals._crisisOverride = 1;
-  }
-  if (spyDrawdown < -0.3) {
-    signals._crisisOverride = 1;
-  }
+  const override = spyDrawdown < -0.15 && spyTltCorr21 > 0.3 || spyDrawdown < -0.3;
   const recentPrices5d = spyPrices.slice(-6);
   const velocity5d = recentPrices5d.length >= 6 ? (recentPrices5d[recentPrices5d.length - 1] - recentPrices5d[0]) / recentPrices5d[0] : 0;
   const hasVelocity = velocity5d < -0.05;
@@ -196,17 +201,15 @@ function detectCrisis(data) {
   const hasConcentratedSelling = tailScore >= 0.75;
   const hasIntenseConcentratedSelling = tailScore >= 1;
   const gateActive = hasDrawdown && hasConcentratedSelling || hasVelocity && hasIntenseConcentratedSelling && hasModerateDrawdown;
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
-    // placeholder — percentile assigns real severity
     score: crisisScore,
-    signals
+    signals,
+    override
   };
 }
 function detectVolatile(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const spyReturns = data.spy.returns;
   if (spyReturns.length < 21) return OFF;
   const recent21 = spyReturns.slice(-21);
@@ -219,16 +222,14 @@ function detectVolatile(data) {
   const signals = { vol21, volPercentile };
   if (isNaN(vol21) || isNaN(volPercentile)) return OFF;
   const gateActive = vol21 >= 0.2;
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
     score: volPercentile,
     signals
   };
 }
 function detectTrendDrawdown(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   if (spyPrices.length < 50) return OFF;
   const sma50 = SMA(spyPrices, 50);
@@ -265,16 +266,14 @@ function detectTrendDrawdown(data) {
   };
   if (Object.values(signals).some((v) => isNaN(v))) return OFF;
   const gateActive = drawdownDepth >= 0.1;
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
     score: trendScore,
     signals
   };
 }
 function detectChoppy(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   const spyReturns = data.spy.returns;
   if (spyPrices.length < 63 || spyReturns.length < 63) return OFF;
@@ -329,16 +328,14 @@ function detectChoppy(data) {
   const isVolatile = spyVol21 >= 0.3;
   const isDirectional = Math.abs(netReturn63) > 0.08;
   const gateActive = vrMin < 0.85 && crossCount >= 2 && !isVolatile && !isDirectional;
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
     score: chopScore,
     signals
   };
 }
 function detectInflationary(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const tipPrices = data.tip?.prices ?? [];
   const tltPrices = data.tlt.prices;
   const gldPrices = data.gld?.prices ?? [];
@@ -387,16 +384,14 @@ function detectInflationary(data) {
   const gldStrong = gldReturn63 > 0.04;
   const realAssetConfirmation = dbcStrong && gldStrong;
   const gateActive = breakevensRising && (bondsWeak || realAssetConfirmation);
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
     score: inflationScore,
     signals
   };
 }
 function detectQE(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const spyReturns = data.spy.returns;
   const tltReturns = data.tlt.returns;
   const spyPrices = data.spy.prices;
@@ -452,16 +447,14 @@ function detectQE(data) {
   const hasM2Expansion = Boolean(hasM2) && !isNaN(m2YoY) && m2YoY > 0.05;
   const hasEasyConditions = meltUpScore > 0.15 || decorrelation > 0.3;
   const gateActive = (hasStrongMomentum || hasM2Expansion) && spyAboveSma && hasEasyConditions;
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
     score: qeScore,
     signals
   };
 }
 function detectNewsDriven(data) {
-  const OFF = { active: false, severity: "off", score: 0, signals: {} };
+  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   const spyOpens = data.spy.opens;
   const spyReturns = data.spy.returns;
@@ -526,10 +519,8 @@ function detectNewsDriven(data) {
   };
   if (Object.values(signals).some((v) => isNaN(v))) return OFF;
   const gateActive = avgOutliers >= 7 && avgLargeGaps >= 5;
-  signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
-    severity: "off",
     score: newsScore,
     signals
   };
@@ -551,45 +542,17 @@ function detectAllRegimesRaw(data) {
   return results;
 }
 function detectAllRegimes(data) {
-  const currentResults = detectAllRegimesRaw(data);
-  const maxHistory = Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 200);
-  const historyByType = {};
-  for (const rt of REGIME_TYPES) {
-    historyByType[rt] = [];
-  }
-  if (maxHistory > 10) {
-    for (let d = 1; d <= maxHistory; d++) {
-      const truncated = truncateData(data, d);
-      const dayResults = detectAllRegimesRaw(truncated);
-      for (const rt of REGIME_TYPES) {
-        historyByType[rt].push(dayResults[rt].score);
-      }
-    }
-  }
+  const priorDays = Math.max(0, Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 1));
+  const days = Array.from({ length: priorDays + 1 }, (_, i) => detectAllRegimesRaw(truncateData(data, priorDays - i)));
   const results = {};
   for (const rt of REGIME_TYPES) {
-    const raw = currentResults[rt];
-    const history = historyByType[rt];
-    if (rt === "newsDriven" && raw.score === 0 && !raw.active) {
-      results[rt] = raw;
-      continue;
-    }
-    const pctile = history.length > 10 ? percentileRank(raw.score, history) : raw.score;
-    let severity = severityFromPercentile(pctile);
-    let active = severity !== "off";
-    if (raw.signals._gateActive !== void 0 && raw.signals._gateActive !== 1) {
-      active = false;
-      severity = "off";
-    }
-    if (rt === "crisis" && raw.signals._crisisOverride === 1) {
-      active = true;
-      severity = "severe";
-    }
+    const { severity, percentile } = gradeAt(days.map((day) => day[rt]), priorDays);
+    const today = days[priorDays][rt];
     results[rt] = {
-      active,
+      active: severity !== "off",
       severity,
-      score: pctile,
-      signals: { ...raw.signals, rawScore: raw.score, percentile: pctile }
+      score: percentile,
+      signals: { ...today.signals, rawScore: today.score, percentile }
     };
   }
   return results;
@@ -615,18 +578,12 @@ function classifyRegimeSeries(input) {
   const results = dates.map(() => ({}));
   for (const rt of REGIME_TYPES) {
     const readings = rawByDay.map((day) => day[rt]);
-    const percentiles = [];
-    const proposed = readings.map((raw, i) => {
-      const history = readings.slice(Math.max(0, i - PERCENTILE_HISTORY_DAYS), i).map((r) => r.score);
-      percentiles.push(history.length > 10 ? percentileRank(raw.score, history) : raw.score);
-      if (raw.signals._crisisOverride === 1) return "severe";
-      return raw.active ? severityFromPercentile(percentiles[i]) : "off";
-    });
-    confirmSeverities(rt, proposed).forEach((severity, i) => {
+    const grades = readings.map((_, i) => gradeAt(readings, i));
+    confirmSeverities(rt, grades.map((g) => g.severity)).forEach((severity, i) => {
       results[i][rt] = {
         active: severity !== "off",
         severity,
-        score: percentiles[i],
+        score: grades[i].percentile,
         signals: readings[i].signals
       };
     });

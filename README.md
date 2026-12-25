@@ -45,7 +45,7 @@ For direct use, the package exports `varianceRatio`, `modifiedRescaledRange`, `f
 
 ## Legacy classifications
 
-`classifyRegimeSeries(data)` returns one record per date with `active`, `severity`, `score` and component `signals` for each flag. It ranks raw scores against up to 504 preceding scores after warm-up. The project cutoffs for mild, moderate and severe are 60%, 75% and 90%. Gates can veto a label and an extreme crisis can override the rank. Entering a label takes the same severity for the number of days in a row shown below, so a change of level restarts the count. Leaving takes that many days in a row of "off". An active label can change severity immediately.
+`classifyRegimeSeries(data)` returns one record per date with `active`, `severity`, `score` and component `signals` for each flag. It ranks each raw score against up to 504 preceding scores, and needs at least 11 of them. The project cutoffs for mild, moderate and severe are 60%, 75% and 90%. Gates can veto a label and an extreme crisis can override the rank. Entering a label takes the same severity for the number of days in a row shown below, so a change of level restarts the count. Leaving takes that many days in a row of "off". An active label can change severity immediately.
 
 | Flag | Main inputs | Days to enter / exit |
 |---|---|---:|
@@ -57,7 +57,7 @@ For direct use, the package exports `varianceRatio`, `modifiedRescaledRange`, `f
 | `crisis` | Drawdowns, correlations and extreme losses | 1 / 10 |
 | `newsDriven` | Gaps, outliers and kurtosis | 3 / 5 |
 
-The `qe` and `newsDriven` labels describe market and money-supply proxies. They do not establish a central bank action or news event. `detectAllRegimes` computes a snapshot without the series confirmation state. `detectAllRegimesRaw` and the individual detectors expose the underlying scores and gates. See [types and confirmation rules](src/types.ts), [detector logic](src/detectors.ts) and [series logic](src/classify.ts).
+The `qe` and `newsDriven` labels describe market and money-supply proxies. They do not establish a central bank action or news event. `detectAllRegimes` grades the last day by the same rule as the series, without the confirmation days. Give it at least 757 closes so that it can rank against 504 complete readings. `detectAllRegimesRaw` and the individual detectors return the ungraded score and gate. See [types and confirmation rules](src/types.ts), [detector logic](src/detectors.ts), [grading](src/grade.ts) and [series logic](src/classify.ts).
 
 **Timing in detector version 8.** Supply $N$ dates, $N$ consistently adjusted closes, $N$ opens where required, and $N-1$ simple returns per ETF. Return at index $i$ runs from close $i$ to $i+1$. Historical classification now stops at the last completed return. Refresh old cached classifications and re-fetch raw opens before relying on gaps. M2 still requires point-in-time vintages for forecasting. `segmentReturnsByRegime` pairs equal array indices and truncates to the shorter input. Align the forward return interval yourself if using it for attribution.
 

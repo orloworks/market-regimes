@@ -1,10 +1,10 @@
-import { a as BenchmarkData, R as RegimeType, b as RegimeResult, S as Severity, B as BenchmarkDataWithDates } from './types-CRfxhujV.js';
-export { C as CONFIRMATION_RULES, c as REGIME_DETECTOR_VERSION, d as REGIME_TYPES } from './types-CRfxhujV.js';
+import { a as BenchmarkData, R as RegimeType, b as RegimeResult, c as RawReading, S as Severity, B as BenchmarkDataWithDates } from './types-B6J8isw0.js';
+export { C as CONFIRMATION_RULES, d as REGIME_DETECTOR_VERSION, e as REGIME_TYPES } from './types-B6J8isw0.js';
 
 /**
  * Regime detectors — pure functions, zero framework dependencies.
  *
- * Each detector takes BenchmarkData and returns RegimeResult.
+ * Each detector takes BenchmarkData and returns a RawReading for its last day.
  * All 7 detectors implemented (crisis, volatile, trendDrawdown, choppy,
  * inflationary, QE, newsDriven).
  *
@@ -19,15 +19,12 @@ export { C as CONFIRMATION_RULES, c as REGIME_DETECTOR_VERSION, d as REGIME_TYPE
  * reading vs recent history?") rather than relying on arbitrary score cutoffs.
  */
 
-/** Number of trailing trading days used to build the percentile distribution */
-declare const PERCENTILE_HISTORY_DAYS = 504;
-declare function severityFromPercentile(pctile: number): Severity;
-declare function detectCrisis(data: BenchmarkData): RegimeResult;
-declare function detectVolatile(data: BenchmarkData): RegimeResult;
-declare function detectTrendDrawdown(data: BenchmarkData): RegimeResult;
-declare function detectChoppy(data: BenchmarkData): RegimeResult;
-declare function detectInflationary(data: BenchmarkData): RegimeResult;
-declare function detectQE(data: BenchmarkData): RegimeResult;
+declare function detectCrisis(data: BenchmarkData): RawReading;
+declare function detectVolatile(data: BenchmarkData): RawReading;
+declare function detectTrendDrawdown(data: BenchmarkData): RawReading;
+declare function detectChoppy(data: BenchmarkData): RawReading;
+declare function detectInflationary(data: BenchmarkData): RawReading;
+declare function detectQE(data: BenchmarkData): RawReading;
 /**
  * Detects news-driven regimes via large gap frequency, return outliers,
  * and excess kurtosis.
@@ -40,53 +37,28 @@ declare function detectQE(data: BenchmarkData): RegimeResult;
  * Open and previous close must be on the same adjustment basis.
  *
  */
-declare function detectNewsDriven(data: BenchmarkData): RegimeResult;
+declare function detectNewsDriven(data: BenchmarkData): RawReading;
+/** Run all detectors on the last day of `data`, without grading. */
+declare function detectAllRegimesRaw(data: BenchmarkData): Record<RegimeType, RawReading>;
 /**
- * Run all detectors and return raw composite scores (no percentile ranking).
- * Used by classifyRegimeSeries which applies its own per-series percentile.
- */
-declare function detectAllRegimesRaw(data: BenchmarkData): Record<RegimeType, RegimeResult>;
-/**
- * Run all 7 regime detectors with percentile-based severity.
+ * Grade the last day of `data` by the same rule as classifyRegimeSeries (see gradeAt),
+ * without the confirmation days.
  *
- * For each detector:
- * 1. Compute raw composite score for today
- * 2. Compute raw composite scores for each of the trailing 504 trading days
- * 3. Percentile-rank today's score against that 2-year distribution
- * 4. Apply uniform severity: mild ≥ 60th, moderate ≥ 75th, severe ≥ 90th
- *
- * The `score` field in the result is the percentile rank (0–1).
- * The raw composite score is preserved in `signals.rawScore`.
- *
- * Special cases:
- * - Trend drawdown requires a drawdown of at least 10%.
- *   Percentile only determines severity when the gate is active.
- * - Crisis has an override: -15% drawdown + positive SPY-TLT correlation
- *   immediately triggers "severe" regardless of percentile.
- * - News-driven is a price-based proxy for gaps and extreme returns.
+ * `score` is the percentile rank (0–1) against up to 504 preceding days. Supply at least that
+ * many plus 253 closes for the detectors' own lookbacks. The composite score is in `signals.rawScore`.
  */
 declare function detectAllRegimes(data: BenchmarkData): Record<RegimeType, RegimeResult>;
 
-/**
- * Time-series classification with percentile-based severity and confirmation logic.
- *
- * Two-pass approach:
- *   Pass 1: Compute raw composite scores for every day in the series.
- *   Pass 2: Percentile-rank each day's score against a trailing window of
- *           prior scores (expanding up to 504 days), assign severity using
- *           uniform thresholds, then apply hysteresis confirmation rules.
- *
- * This ensures the historical regime bands use the same percentile-based
- * severity as the current-day snapshot (detectAllRegimes).
- */
+/** Number of trailing trading days used to build the percentile distribution */
+declare const PERCENTILE_HISTORY_DAYS = 504;
+declare function severityFromPercentile(pctile: number): Severity;
 
 /**
- * Process a multi-year date series sequentially through all detectors.
- *
- * Pass 1: Compute raw composite scores for every day.
- * Pass 2: Percentile-rank each day against a trailing window of prior
- *         scores, assign severity, then apply confirmation/hysteresis.
+ * Classify every day of a series: read all days, grade each against the days before it
+ * (gradeAt, shared with the detectAllRegimes snapshot), then apply the confirmation days.
  */
+
+/** One result per date, using only data known at that day's close. `score` is the percentile rank (0–1). */
 declare function classifyRegimeSeries(input: BenchmarkDataWithDates): Array<Record<RegimeType, RegimeResult>>;
 /** Positional attribution only. Callers must align the return interval with the intended signal date. */
 declare function segmentReturnsByRegime(regimeSeries: Array<Record<RegimeType, RegimeResult>>, symphonyReturns: number[]): Record<RegimeType, {
@@ -172,4 +144,4 @@ type RegimeMeasurements = ReturnType<typeof measureRegimeSeries>[number];
 /** P(high variance at t | log returns through t). Refit on the prior 504 observations every 63 sessions. */
 declare function filteredHighVolatility(returns: readonly number[]): (number | null)[];
 
-export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, type RegimeMeasurements, RegimeResult, RegimeType, SMA, Severity, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, modifiedRescaledRange, percentileRank, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };
+export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, RawReading, type RegimeMeasurements, RegimeResult, RegimeType, SMA, Severity, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, modifiedRescaledRange, percentileRank, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };

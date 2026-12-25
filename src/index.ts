@@ -1,5 +1,5 @@
 // Types
-export type { RegimeType, Severity, RegimeResult, BenchmarkData, BenchmarkDataWithDates } from "./types";
+export type { RegimeType, Severity, RegimeResult, RawReading, BenchmarkData, BenchmarkDataWithDates } from "./types";
 export { REGIME_TYPES, CONFIRMATION_RULES, REGIME_DETECTOR_VERSION } from "./types";
 
 // Detectors
@@ -13,9 +13,8 @@ export {
   detectNewsDriven,
   detectAllRegimes,
   detectAllRegimesRaw,
-  severityFromPercentile,
-  PERCENTILE_HISTORY_DAYS,
 } from "./detectors";
+export { severityFromPercentile, PERCENTILE_HISTORY_DAYS } from "./grade";
 
 // Classification
 export { classifyRegimeSeries, segmentReturnsByRegime } from "./classify";

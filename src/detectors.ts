@@ -1,7 +1,7 @@
 /**
  * Regime detectors — pure functions, zero framework dependencies.
  *
- * Each detector takes BenchmarkData and returns RegimeResult.
+ * Each detector takes BenchmarkData and returns a RawReading for its last day.
  * All 7 detectors implemented (crisis, volatile, trendDrawdown, choppy,
  * inflationary, QE, newsDriven).
  *
@@ -17,8 +17,9 @@
  */
 
 import { std, rollingCorrelation, rollingVolatility, comp } from "nanuquant-ts";
-import type { BenchmarkData, RegimeResult, RegimeType, Severity } from "./types";
+import type { BenchmarkData, RawReading, RegimeResult, RegimeType } from "./types";
 import { REGIME_TYPES } from "./types";
+import { gradeAt, PERCENTILE_HISTORY_DAYS } from "./grade";
 import {
   clamp,
   dailyReturns,
@@ -29,21 +30,6 @@ import {
   variance,
   excessKurtosis,
 } from "./helpers";
-
-// ─── Percentile-based severity ─────────────────────────────────────────
-
-/** Number of trailing trading days used to build the percentile distribution */
-export const PERCENTILE_HISTORY_DAYS = 504;
-
-/** Uniform severity thresholds applied to all detectors */
-const SEVERITY_PCTILE = { mild: 0.60, moderate: 0.75, severe: 0.90 } as const;
-
-export function severityFromPercentile(pctile: number): Severity {
-  if (pctile >= SEVERITY_PCTILE.severe) return "severe";
-  if (pctile >= SEVERITY_PCTILE.moderate) return "moderate";
-  if (pctile >= SEVERITY_PCTILE.mild) return "mild";
-  return "off";
-}
 
 /**
  * What the data looked like `daysBack` trading days ago.
@@ -68,8 +54,8 @@ export function truncateData(data: BenchmarkData, daysBack: number): BenchmarkDa
 
 // ─── Detector: Crisis ───────────────────────────────────────────────────
 
-export function detectCrisis(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectCrisis(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const spyPrices = data.spy.prices;
   const vtPrices = data.vt?.prices ?? [];
@@ -149,15 +135,9 @@ export function detectCrisis(data: BenchmarkData): RegimeResult {
     return OFF;
   }
 
-  // Raw score returned; severity assigned by percentile in detectAllRegimes.
-  // Keep special override flag in signals for classifyRegimeSeries crisis fast-path.
-  if (spyDrawdown < -0.15 && spyTltCorr21 > 0.30) {
-    signals._crisisOverride = 1;
-  }
-  // Bug 10: very deep drawdown (>30% from peak) is always severe crisis
-  if (spyDrawdown < -0.30) {
-    signals._crisisOverride = 1;
-  }
+  // Extreme drawdowns grade as severe whatever the score:
+  // -15% with bonds falling too, or (Bug 10) more than 30% from peak.
+  const override = (spyDrawdown < -0.15 && spyTltCorr21 > 0.30) || spyDrawdown < -0.30;
 
   // Bug 5: fast velocity path — catches early COVID-style crashes where drawdown
   // hasn't yet hit -15% but selling intensity is extreme (>5% drop in 5 days).
@@ -185,20 +165,19 @@ export function detectCrisis(data: BenchmarkData): RegimeResult {
   const gateActive =
     (hasDrawdown && hasConcentratedSelling) ||
     (hasVelocity && hasIntenseConcentratedSelling && hasModerateDrawdown);
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off", // placeholder — percentile assigns real severity
     score: crisisScore,
     signals,
+    override,
   };
 }
 
 // ─── Detector: Volatile ─────────────────────────────────────────────────
 
-export function detectVolatile(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectVolatile(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const spyReturns = data.spy.returns;
   if (spyReturns.length < 21) return OFF;
@@ -223,11 +202,9 @@ export function detectVolatile(data: BenchmarkData): RegimeResult {
   // Activation gate: vol must be genuinely elevated (≥20% annualized).
   // Long-term SPY vol averages ~15%, so 20% is meaningfully above normal.
   const gateActive = vol21 >= 0.20;
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off",
     score: volPercentile,
     signals,
   };
@@ -235,8 +212,8 @@ export function detectVolatile(data: BenchmarkData): RegimeResult {
 
 // ─── Detector: Trend Drawdown ───────────────────────────────────────────
 
-export function detectTrendDrawdown(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectTrendDrawdown(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const spyPrices = data.spy.prices;
   if (spyPrices.length < 50) return OFF;
@@ -295,11 +272,9 @@ export function detectTrendDrawdown(data: BenchmarkData): RegimeResult {
   // Death cross is a weight component but NOT required — it lags too much
   // for fast crashes (COVID dropped 34% before 50 SMA crossed 200 SMA).
   const gateActive = drawdownDepth >= 0.10;
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off",
     score: trendScore,
     signals,
   };
@@ -307,8 +282,8 @@ export function detectTrendDrawdown(data: BenchmarkData): RegimeResult {
 
 // ─── Detector: Choppy ───────────────────────────────────────────────────
 
-export function detectChoppy(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectChoppy(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const spyPrices = data.spy.prices;
   const spyReturns = data.spy.returns;
@@ -388,11 +363,9 @@ export function detectChoppy(data: BenchmarkData): RegimeResult {
   const isVolatile = spyVol21 >= 0.30;
   const isDirectional = Math.abs(netReturn63) > 0.08;
   const gateActive = vrMin < 0.85 && crossCount >= 2 && !isVolatile && !isDirectional;
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off",
     score: chopScore,
     signals,
   };
@@ -400,8 +373,8 @@ export function detectChoppy(data: BenchmarkData): RegimeResult {
 
 // ─── Detector: Inflationary ─────────────────────────────────────────────
 
-export function detectInflationary(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectInflationary(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const tipPrices = data.tip?.prices ?? [];
   const tltPrices = data.tlt.prices;
@@ -480,11 +453,9 @@ export function detectInflationary(data: BenchmarkData): RegimeResult {
   const gldStrong = gldReturn63 > 0.04;
   const realAssetConfirmation = dbcStrong && gldStrong; // Bug 6: AND not OR
   const gateActive = breakevensRising && (bondsWeak || realAssetConfirmation);
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off",
     score: inflationScore,
     signals,
   };
@@ -492,8 +463,8 @@ export function detectInflationary(data: BenchmarkData): RegimeResult {
 
 // ─── Detector: QE / Risk-On ─────────────────────────────────────────────
 
-export function detectQE(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectQE(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const spyReturns = data.spy.returns;
   const tltReturns = data.tlt.returns;
@@ -577,11 +548,9 @@ export function detectQE(data: BenchmarkData): RegimeResult {
   const hasM2Expansion = Boolean(hasM2) && !isNaN(m2YoY) && m2YoY > 0.05;
   const hasEasyConditions = meltUpScore > 0.15 || decorrelation > 0.30;
   const gateActive = (hasStrongMomentum || hasM2Expansion) && spyAboveSma && hasEasyConditions;
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off",
     score: qeScore,
     signals,
   };
@@ -601,8 +570,8 @@ export function detectQE(data: BenchmarkData): RegimeResult {
  * Open and previous close must be on the same adjustment basis.
  *
  */
-export function detectNewsDriven(data: BenchmarkData): RegimeResult {
-  const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
+export function detectNewsDriven(data: BenchmarkData): RawReading {
+  const OFF: RawReading = { active: false, score: 0, signals: {} };
 
   const spyPrices = data.spy.prices;
   const spyOpens = data.spy.opens;
@@ -692,11 +661,9 @@ export function detectNewsDriven(data: BenchmarkData): RegimeResult {
   // gaps. Either alone is too common; together they indicate a genuinely
   // news-driven market where overnight information + intraday moves cluster.
   const gateActive = avgOutliers >= 7 && avgLargeGaps >= 5;
-  signals._gateActive = gateActive ? 1 : 0;
 
   return {
     active: gateActive,
-    severity: "off",
     score: newsScore,
     signals,
   };
@@ -704,7 +671,7 @@ export function detectNewsDriven(data: BenchmarkData): RegimeResult {
 
 // ─── Raw aggregate (no percentile — used by classifyRegimeSeries) ──────
 
-const DETECTORS: Record<RegimeType, (data: BenchmarkData) => RegimeResult> = {
+const DETECTORS: Record<RegimeType, (data: BenchmarkData) => RawReading> = {
   volatile: detectVolatile,
   trendDrawdown: detectTrendDrawdown,
   choppy: detectChoppy,
@@ -714,105 +681,43 @@ const DETECTORS: Record<RegimeType, (data: BenchmarkData) => RegimeResult> = {
   newsDriven: detectNewsDriven,
 };
 
-/**
- * Run all detectors and return raw composite scores (no percentile ranking).
- * Used by classifyRegimeSeries which applies its own per-series percentile.
- */
+/** Run all detectors on the last day of `data`, without grading. */
 export function detectAllRegimesRaw(
   data: BenchmarkData
-): Record<RegimeType, RegimeResult> {
-  const results = {} as Record<RegimeType, RegimeResult>;
+): Record<RegimeType, RawReading> {
+  const results = {} as Record<RegimeType, RawReading>;
   for (const rt of REGIME_TYPES) {
     results[rt] = DETECTORS[rt](data);
   }
   return results;
 }
 
-// ─── Percentile-wrapped aggregate (main public API) ────────────────────
+// ─── Graded snapshot (main public API) ─────────────────────────────────
 
 /**
- * Run all 7 regime detectors with percentile-based severity.
+ * Grade the last day of `data` by the same rule as classifyRegimeSeries (see gradeAt),
+ * without the confirmation days.
  *
- * For each detector:
- * 1. Compute raw composite score for today
- * 2. Compute raw composite scores for each of the trailing 504 trading days
- * 3. Percentile-rank today's score against that 2-year distribution
- * 4. Apply uniform severity: mild ≥ 60th, moderate ≥ 75th, severe ≥ 90th
- *
- * The `score` field in the result is the percentile rank (0–1).
- * The raw composite score is preserved in `signals.rawScore`.
- *
- * Special cases:
- * - Trend drawdown requires a drawdown of at least 10%.
- *   Percentile only determines severity when the gate is active.
- * - Crisis has an override: -15% drawdown + positive SPY-TLT correlation
- *   immediately triggers "severe" regardless of percentile.
- * - News-driven is a price-based proxy for gaps and extreme returns.
+ * `score` is the percentile rank (0–1) against up to 504 preceding days. Supply at least that
+ * many plus 253 closes for the detectors' own lookbacks. The composite score is in `signals.rawScore`.
  */
 export function detectAllRegimes(
   data: BenchmarkData
 ): Record<RegimeType, RegimeResult> {
-  // 1. Run raw detection for current day
-  const currentResults = detectAllRegimesRaw(data);
+  const priorDays = Math.max(0, Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 1));
+  const days = Array.from({ length: priorDays + 1 }, (_, i) =>
+    detectAllRegimesRaw(truncateData(data, priorDays - i)));
 
-  // 2. Build historical score distributions (504 trailing days)
-  const maxHistory = Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 200);
-  const historyByType: Record<RegimeType, number[]> = {} as Record<RegimeType, number[]>;
-  for (const rt of REGIME_TYPES) {
-    historyByType[rt] = [];
-  }
-
-  if (maxHistory > 10) {
-    for (let d = 1; d <= maxHistory; d++) {
-      const truncated = truncateData(data, d);
-      const dayResults = detectAllRegimesRaw(truncated);
-      for (const rt of REGIME_TYPES) {
-        historyByType[rt].push(dayResults[rt].score);
-      }
-    }
-  }
-
-  // 3. Percentile-rank and assign uniform severity
   const results = {} as Record<RegimeType, RegimeResult>;
-
   for (const rt of REGIME_TYPES) {
-    const raw = currentResults[rt];
-    const history = historyByType[rt];
-
-    // News-driven with insufficient data — pass through raw
-    if (rt === "newsDriven" && raw.score === 0 && !raw.active) {
-      results[rt] = raw;
-      continue;
-    }
-
-    // Compute percentile of current raw score vs trailing history
-    const pctile = history.length > 10
-      ? percentileRank(raw.score, history)
-      : raw.score; // fallback if insufficient history
-
-    // Determine severity from percentile
-    let severity = severityFromPercentile(pctile);
-    let active = severity !== "off";
-
-    // Respect activation gate for all regimes that have one.
-    if (raw.signals._gateActive !== undefined && raw.signals._gateActive !== 1) {
-      active = false;
-      severity = "off";
-    }
-
-    // Crisis override: immediate severe on extreme drawdown + correlation spike
-    if (rt === "crisis" && raw.signals._crisisOverride === 1) {
-      active = true;
-      severity = "severe";
-    }
-
+    const { severity, percentile } = gradeAt(days.map((day) => day[rt]), priorDays);
+    const today = days[priorDays]![rt];
     results[rt] = {
-      active,
+      active: severity !== "off",
       severity,
-      score: pctile,
-      signals: { ...raw.signals, rawScore: raw.score, percentile: pctile },
+      score: percentile,
+      signals: { ...today.signals, rawScore: today.score, percentile },
     };
   }
-
   return results;
 }

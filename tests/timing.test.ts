@@ -33,12 +33,14 @@ describe("return end dates", () => {
     expect(history[20]!.volatile.signals.vol21).toBeUndefined();
   });
 
-  it("snapshot: ranks today against what each past day scored on its own", () => {
-    const n = 230;
-    const today = detectAllRegimesRaw(market(n));
-    const past = Array.from({ length: n - 200 }, (_, k) => detectAllRegimesRaw(market(n - 1 - k)));
-    const snapshot = detectAllRegimes(market(n));
+  it.each([260, 521])("snapshot of %i days grades today as the series does, and ranks it against past days on their own", (n) => {
+    const data = market(n);
+    const snapshot = detectAllRegimes(data);
+    const lastDay = classifyRegimeSeries(data).at(-1)!;
+    const today = detectAllRegimesRaw(data);
+    const past = Array.from({ length: Math.min(504, n - 1) }, (_, k) => detectAllRegimesRaw(market(n - 1 - k)));
     for (const rt of REGIME_TYPES) {
+      expect(snapshot[rt].score, rt).toBe(lastDay[rt].score);
       expect(snapshot[rt].score, rt).toBe(percentileRank(today[rt].score, past.map((day) => day[rt].score)));
     }
   });

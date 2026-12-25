@@ -1,4 +1,4 @@
-import { B as BenchmarkDataWithDates } from './types-CRfxhujV.mjs';
+import { B as BenchmarkDataWithDates } from './types-B6J8isw0.mjs';
 
 /**
  * Fetch benchmark data from Yahoo Finance.

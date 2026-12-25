@@ -8,6 +8,16 @@ export interface RegimeResult {
   signals: Record<string, number>;
 }
 
+/** One detector's reading for one day, before it is graded against earlier days. */
+export interface RawReading {
+  /** Whether the activation gate is open. A closed gate grades "off" whatever the score. */
+  active: boolean;
+  score: number;
+  signals: Record<string, number>;
+  /** Grade "severe" whatever the score or gate. Only the crisis detector sets it. */
+  override?: boolean;
+}
+
 /** N prices, N consistently adjusted opens and N−1 simple returns in chronological order. */
 export interface BenchmarkData {
   spy: { prices: number[]; opens: number[]; returns: number[] };

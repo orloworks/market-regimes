@@ -6,6 +6,15 @@ interface RegimeResult {
     score: number;
     signals: Record<string, number>;
 }
+/** One detector's reading for one day, before it is graded against earlier days. */
+interface RawReading {
+    /** Whether the activation gate is open. A closed gate grades "off" whatever the score. */
+    active: boolean;
+    score: number;
+    signals: Record<string, number>;
+    /** Grade "severe" whatever the score or gate. Only the crisis detector sets it. */
+    override?: boolean;
+}
 /** N prices, N consistently adjusted opens and N−1 simple returns in chronological order. */
 interface BenchmarkData {
     spy: {
@@ -56,4 +65,4 @@ declare const CONFIRMATION_RULES: Record<RegimeType, {
     deactivateDays: number;
 }>;
 
-export { type BenchmarkDataWithDates as B, CONFIRMATION_RULES as C, type RegimeType as R, type Severity as S, type BenchmarkData as a, type RegimeResult as b, REGIME_DETECTOR_VERSION as c, REGIME_TYPES as d };
+export { type BenchmarkDataWithDates as B, CONFIRMATION_RULES as C, type RegimeType as R, type Severity as S, type BenchmarkData as a, type RegimeResult as b, type RawReading as c, REGIME_DETECTOR_VERSION as d, REGIME_TYPES as e };

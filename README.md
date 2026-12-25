@@ -23,7 +23,7 @@ const flags = classifyRegimeSeries(market);
 console.log(readings.at(-1), flags.at(-1)?.volatile);
 ```
 
-`fetchBenchmarkData` requests seven ETFs from Yahoo Finance. The common SPY/TLT calendar anchors all series. Other ETFs can lack early history and missing observations after inception are carried forward. The optional M2 download uses the latest vintage. The call rejects if any requested download fails, because a missing series would still produce normal-looking labels. Pass `fetchM2: false` to do without FRED. Always verify the last complete close before using a reading.
+`fetchBenchmarkData` requests seven ETFs from Yahoo Finance. The common SPY/TLT calendar anchors all series. Other ETFs can lack early history and missing observations after inception are carried forward. The optional M2 download uses each month from the 1st of the month two later, by which time it is published. The values are the latest vintage, so later revisions still leak into history. The call rejects if any requested download fails, because a missing series would still produce normal-looking labels. Pass `fetchM2: false` to do without FRED. Always verify the last complete close before using a reading.
 
 ## Measurements
 
@@ -59,7 +59,14 @@ For direct use, the package exports `varianceRatio`, `modifiedRescaledRange`, `f
 
 The `qe` and `newsDriven` labels describe market and money-supply proxies. They do not establish a central bank action or news event. `detectAllRegimes` grades the last day by the same rule as the series, without the confirmation days. Give it at least 757 closes so that it can rank against 504 complete readings. `detectAllRegimesRaw` and the individual detectors return the ungraded score and gate. See [types and confirmation rules](src/types.ts), [detector logic](src/detectors.ts), [grading](src/grade.ts) and [series logic](src/classify.ts).
 
-**Timing in detector version 8.** Supply $N$ dates, $N$ consistently adjusted closes, $N$ opens where required, and $N-1$ simple returns per ETF. Return at index $i$ runs from close $i$ to $i+1$. Historical classification now stops at the last completed return. Refresh old cached classifications and re-fetch raw opens before relying on gaps. M2 still requires point-in-time vintages for forecasting. `segmentReturnsByRegime` pairs equal array indices and truncates to the shorter input. Align the forward return interval yourself if using it for attribution.
+**Timing in detector version 8.** Supply $N$ dates, $N$ consistently adjusted closes, $N$ opens where required, and $N-1$ simple returns per ETF. Return at index $i$ runs from close $i$ to $i+1$. Historical classification now stops at the last completed return. Refresh old cached classifications, and re-fetch old data before relying on gaps or M2. M2 still requires point-in-time vintages for forecasting. `segmentReturnsByRegime` pairs equal array indices and truncates to the shorter input. Align the forward return interval yourself if using it for attribution.
+
+**Upgrading to version 8.** Labels change, so reclassify any stored history.
+
+- `fetchBenchmarkData` rejects instead of returning a series of `NaN` when a download fails.
+- `shouldTransition` is no longer exported. `classifyRegimeSeries` applies the confirmation days.
+- `detectAllRegimesRaw` and the individual detectors return `RawReading`, without `severity`. The gate is `active` and the crisis override is `override`, instead of the `_gateActive` and `_crisisOverride` signals.
+- `detectAllRegimes` ranks against every earlier day supplied, up to 504, where it used to skip the first 200.
 
 ## Verification
 

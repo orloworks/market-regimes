@@ -24,10 +24,12 @@ __export(fetch_exports, {
 });
 module.exports = __toCommonJS(fetch_exports);
 var TICKERS = ["SPY", "QQQ", "TLT", "VT", "TIP", "GLD", "DBC"];
+var M2_LAG_MONTHS = 2;
+function monthsBefore(date, n) {
+  return new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 10);
+}
 async function fetchFredM2(startDate, endDate, apiKey) {
-  const lookbackStart = new Date(startDate);
-  lookbackStart.setMonth(lookbackStart.getMonth() - 14);
-  const fredStart = lookbackStart.toISOString().slice(0, 10);
+  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12);
   if (apiKey) {
     const url2 = `https://api.stlouisfed.org/fred/series/observations?series_id=M2SL&observation_start=${fredStart}&observation_end=${endDate}&api_key=${apiKey}&file_type=json`;
     const response2 = await fetch(url2);
@@ -55,32 +57,16 @@ function buildM2DailySeries(monthlyM2, tradingDates) {
   if (monthlyDates.length < 13) {
     throw new Error(`FRED returned ${monthlyDates.length} monthly M2 values; year-over-year growth needs 13`);
   }
+  const latestUpTo = (date) => monthlyDates.filter((d) => d <= date).pop();
   const values = [];
   const yoyGrowth = [];
   for (const date of tradingDates) {
-    let currentM2 = NaN;
-    let priorYearM2 = NaN;
-    for (let i = monthlyDates.length - 1; i >= 0; i--) {
-      if (monthlyDates[i] <= date) {
-        currentM2 = monthlyM2.get(monthlyDates[i]);
-        const targetMonth = new Date(monthlyDates[i]);
-        targetMonth.setMonth(targetMonth.getMonth() - 12);
-        const targetStr = targetMonth.toISOString().slice(0, 10);
-        for (let j = i; j >= 0; j--) {
-          if (monthlyDates[j] <= targetStr) {
-            priorYearM2 = monthlyM2.get(monthlyDates[j]);
-            break;
-          }
-        }
-        break;
-      }
-    }
-    values.push(currentM2);
-    if (!isNaN(currentM2) && !isNaN(priorYearM2) && priorYearM2 > 0) {
-      yoyGrowth.push((currentM2 - priorYearM2) / priorYearM2);
-    } else {
-      yoyGrowth.push(NaN);
-    }
+    const month = latestUpTo(monthsBefore(date, M2_LAG_MONTHS));
+    const yearEarlier = month && latestUpTo(monthsBefore(month, 12));
+    const value = month ? monthlyM2.get(month) : NaN;
+    const prior = yearEarlier ? monthlyM2.get(yearEarlier) : NaN;
+    values.push(value);
+    yoyGrowth.push((value - prior) / prior);
   }
   return { values, yoyGrowth };
 }

@@ -48,7 +48,7 @@ interface BenchmarkData {
         prices: number[];
         returns: number[];
     };
-    /** M2 money supply from FRED (M2SL). Monthly, carried forward to daily. */
+    /** M2 money supply from FRED (M2SL). Each day holds the latest month published by then. */
     m2?: {
         values: number[];
         yoyGrowth: number[];

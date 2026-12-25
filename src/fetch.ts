@@ -40,7 +40,7 @@ interface FetchOptions {
   rateLimitMs?: number;
   /** FRED API key for M2 money supply data. If omitted, falls back to FRED CSV endpoint (no auth). */
   fredApiKey?: string;
-  /** Default true. Latest-vintage observations are unsuitable for historical forecasts. */
+  /** Default true. Dated by publication, but later revisions are included, so unsuitable for historical forecasts. */
   fetchM2?: boolean;
 }
 
@@ -63,16 +63,25 @@ interface FredResponse {
 }
 
 interface M2Series {
-  /** Monthly M2 values, carried forward to each trading date */
+  /** Latest monthly M2 value published by each trading date */
   values: number[];
   /** Year-over-year growth rate at each trading date */
   yoyGrowth: number[];
 }
 
+/**
+ * FRED dates a month's M2 on its 1st but publishes it late in the next month,
+ * so a month counts as known from the 1st of the month two later.
+ */
+const M2_LAG_MONTHS = 2;
+
+/** First day of the month `n` months before an ISO date, in any timezone. */
+function monthsBefore(date: string, n: number): string {
+  return new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 10);
+}
+
 async function fetchFredM2(startDate: string, endDate: string, apiKey?: string): Promise<Map<string, number>> {
-  const lookbackStart = new Date(startDate);
-  lookbackStart.setMonth(lookbackStart.getMonth() - 14);
-  const fredStart = lookbackStart.toISOString().slice(0, 10);
+  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12);
 
   if (apiKey) {
     // Authenticated FRED API
@@ -103,44 +112,22 @@ async function fetchFredM2(startDate: string, endDate: string, apiKey?: string):
 }
 
 function buildM2DailySeries(monthlyM2: Map<string, number>, tradingDates: string[]): M2Series {
-  // Sort monthly dates for carry-forward
   const monthlyDates = [...monthlyM2.keys()].sort();
   if (monthlyDates.length < 13) {
     throw new Error(`FRED returned ${monthlyDates.length} monthly M2 values; year-over-year growth needs 13`);
   }
 
+  const latestUpTo = (date: string) => monthlyDates.filter((d) => d <= date).pop();
   const values: number[] = [];
   const yoyGrowth: number[] = [];
 
   for (const date of tradingDates) {
-    // Find most recent M2 observation on or before this date
-    let currentM2 = NaN;
-    let priorYearM2 = NaN;
-
-    for (let i = monthlyDates.length - 1; i >= 0; i--) {
-      if (monthlyDates[i]! <= date) {
-        currentM2 = monthlyM2.get(monthlyDates[i]!)!;
-        // Find the observation ~12 months prior
-        const targetMonth = new Date(monthlyDates[i]!);
-        targetMonth.setMonth(targetMonth.getMonth() - 12);
-        const targetStr = targetMonth.toISOString().slice(0, 10);
-        // Find closest month to 12 months ago
-        for (let j = i; j >= 0; j--) {
-          if (monthlyDates[j]! <= targetStr) {
-            priorYearM2 = monthlyM2.get(monthlyDates[j]!)!;
-            break;
-          }
-        }
-        break;
-      }
-    }
-
-    values.push(currentM2);
-    if (!isNaN(currentM2) && !isNaN(priorYearM2) && priorYearM2 > 0) {
-      yoyGrowth.push((currentM2 - priorYearM2) / priorYearM2);
-    } else {
-      yoyGrowth.push(NaN);
-    }
+    const month = latestUpTo(monthsBefore(date, M2_LAG_MONTHS));
+    const yearEarlier = month && latestUpTo(monthsBefore(month, 12));
+    const value = month ? monthlyM2.get(month)! : NaN;
+    const prior = yearEarlier ? monthlyM2.get(yearEarlier)! : NaN;
+    values.push(value);
+    yoyGrowth.push((value - prior) / prior);
   }
 
   return { values, yoyGrowth };

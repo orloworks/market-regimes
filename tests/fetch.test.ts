@@ -5,14 +5,14 @@ const TICKERS = ["SPY", "QQQ", "TLT", "VT", "TIP", "GLD", "DBC"];
 const DAY = 86_400;
 const FIRST = Date.UTC(2024, 0, 2) / 1000;
 
-function yahoo(from = 0, days = 5) {
+function yahoo(from = 0, days = 5, first = FIRST) {
   const index = Array.from({ length: days - from }, (_, i) => i + from);
   const close = index.map((i) => 100 + i);
   return Response.json({
     chart: {
       error: null,
       result: [{
-        timestamp: index.map((i) => FIRST + i * DAY),
+        timestamp: index.map((i) => first + i * DAY),
         indicators: { quote: [{ open: close, close }], adjclose: [{ adjclose: close }] },
       }],
     },
@@ -36,7 +36,10 @@ function stub(overrides: Record<string, () => Response> = {}) {
 const load = (fetchM2 = true) =>
   fetchBenchmarkData({ startDate: "2024-01-02", endDate: "2024-01-08", rateLimitMs: 0, fetchM2 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("fetchBenchmarkData", () => {
   it.each(TICKERS)("rejects, naming the ticker, when %s fails", async (ticker) => {
@@ -64,5 +67,22 @@ describe("fetchBenchmarkData", () => {
     const data = await load();
     expect(data.vt.prices).toEqual([NaN, NaN, 102, 103, 104]);
     expect(data.m2!.values).toHaveLength(5);
+  });
+
+  // West of UTC, local-time arithmetic turns "12 months before March 2021" into February 2020.
+  it.each(["UTC", "America/Los_Angeles", "Pacific/Auckland"])("dates M2 by publication and compares 12 months, in %s", async (tz) => {
+    vi.stubEnv("TZ", tz);
+    // Daily rows Apr 29 to May 3, 2021. FRED serves Jan 2020 (1000) to May 2021 (1016).
+    const first = Date.UTC(2021, 3, 29) / 1000;
+    const months = Array.from({ length: 17 }, (_, i) =>
+      `${new Date(Date.UTC(2020, i, 1)).toISOString().slice(0, 10)},${1000 + i}`);
+    stub({
+      ...Object.fromEntries(TICKERS.map((t) => [t, () => yahoo(0, 5, first)])),
+      M2: () => new Response(["observation_date,M2SL", ...months].join("\n")),
+    });
+    const { m2 } = await fetchBenchmarkData({ startDate: "2021-04-29", endDate: "2021-05-04", rateLimitMs: 0 });
+    expect(m2!.values).toEqual([1013, 1013, 1014, 1014, 1014]); // February, then March from May 1
+    expect(m2!.yoyGrowth).toEqual([12 / 1001, 12 / 1001, 12 / 1002, 12 / 1002, 12 / 1002]);
+    expect(vi.mocked(fetch).mock.calls.at(-1)![0]).toContain("cosd=2020-02-01");
   });
 });

@@ -1,4 +1,4 @@
-import { B as BenchmarkDataWithDates } from './types-B6J8isw0.mjs';
+import { B as BenchmarkDataWithDates } from './types-CLWOXwD1.mjs';
 
 /**
  * Fetch benchmark data from Yahoo Finance.
@@ -23,7 +23,7 @@ interface FetchOptions {
     rateLimitMs?: number;
     /** FRED API key for M2 money supply data. If omitted, falls back to FRED CSV endpoint (no auth). */
     fredApiKey?: string;
-    /** Default true. Latest-vintage observations are unsuitable for historical forecasts. */
+    /** Default true. Dated by publication, but later revisions are included, so unsuitable for historical forecasts. */
     fetchM2?: boolean;
 }
 /**

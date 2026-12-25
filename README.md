@@ -23,7 +23,7 @@ const flags = classifyRegimeSeries(market);
 console.log(readings.at(-1), flags.at(-1)?.volatile);
 ```
 
-`fetchBenchmarkData` requests seven ETFs from Yahoo Finance. The common SPY/TLT calendar anchors all series. Other ETFs can lack early history and missing observations after inception are carried forward. The optional M2 download uses each month from the 1st of the month two later, by which time it is published. The values are the latest vintage, so later revisions still leak into history. The call rejects if any requested download fails, because a missing series would still produce normal-looking labels. Pass `fetchM2: false` to do without FRED. Always verify the last complete close before using a reading.
+`fetchBenchmarkData` requests seven ETFs from Yahoo Finance. The common SPY/TLT calendar anchors all series. Other ETFs can lack early history and missing observations after inception are carried forward. The optional M2 download uses each month from the 1st of the month two later, by which time it is published. The values are the latest vintage, so later revisions still leak into history. The call rejects if any requested download fails, or if a ticker's prices stop before the last shared date, because a missing or frozen series would still produce normal-looking labels. Pass `fetchM2: false` to do without FRED. Always verify the last complete close before using a reading.
 
 ## Measurements
 
@@ -65,7 +65,7 @@ The `qe` and `newsDriven` labels describe market and money-supply proxies. They 
 
 **Upgrading to version 8.** Labels change, so reclassify any stored history.
 
-- `fetchBenchmarkData` rejects instead of returning a series of `NaN` when a download fails.
+- `fetchBenchmarkData` rejects instead of returning a series of `NaN` when a download fails, or repeating the last price when a ticker stops early.
 - `shouldTransition` is no longer exported. `classifyRegimeSeries` applies the confirmation days.
 - `detectAllRegimesRaw` and the individual detectors return `RawReading`, without `severity`. The gate is `active` and the crisis override is `override`, instead of the `_gateActive` and `_crisisOverride` signals.
 - `signals` in `classifyRegimeSeries` and `detectAllRegimes` results no longer include `_gateActive` or `_crisisOverride`. Read the gate from `detectAllRegimesRaw`.

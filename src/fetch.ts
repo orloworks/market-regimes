@@ -194,7 +194,7 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
  * get NaN-filled for dates before their inception. A range that ends before one
  * of them started rejects.
  *
- * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
+ * Rejects if any ticker download fails or stops before the last date SPY and TLT share, or if M2 fails and `fetchM2` is not false:
  * a missing series would still produce normal-looking but wrong labels.
  *
  * @example
@@ -237,6 +237,15 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
 
   if (commonDates.length === 0) {
     throw new Error("No common trading dates between SPY and TLT — check date range or network");
+  }
+
+  // Carrying the last price forward to the end would produce normal-looking but wrong labels.
+  const lastDate = commonDates[commonDates.length - 1]!;
+  for (const ticker of TICKERS) {
+    const { dates } = tickerData[ticker]!;
+    const last = dates[dates.length - 1]!;
+    if (last < lastDate)
+      throw new Error(`Yahoo Finance prices for ${ticker} stop at ${last}, before the last shared date ${lastDate}`);
   }
 
   // Build aligned series per ticker

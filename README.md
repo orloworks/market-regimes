@@ -45,7 +45,9 @@ For direct use, the package exports `varianceRatio`, `modifiedRescaledRange`, `f
 
 ## Legacy classifications
 
-`classifyRegimeSeries(data)` returns one record per date with `active`, `severity`, `score` and component `signals` for each flag. It ranks each raw score against up to 504 preceding scores, and needs at least 11 of them. The project cutoffs for mild, moderate and severe are 60%, 75% and 90%. Gates can veto a label and an extreme crisis can override the rank. Entering a label takes the same severity for the number of days in a row shown below, so a change of level restarts the count. Leaving takes that many days in a row of "off". An active label can change severity immediately.
+`classifyRegimeSeries(data)` returns one record per date with `active`, `severity`, `score` and component `signals` for each flag. It ranks each raw score against up to 504 preceding scores, and needs at least 11 of them. The project cutoffs for mild, moderate and severe are 60%, 75% and 90%. Gates can veto a label and an extreme crisis can override the rank. Entering a label takes the same severity for the number of days in a row shown below, so a change of level restarts the count. Leaving takes that many days in a row of "off". An active label can change severity immediately. `signals` also holds the raw score and percentile.
+
+A day a detector could not read, for example before it has enough history, has `unavailable: true`. The field is absent on every other day. An unread day has a score of 0 and counts as "off" for ranking and confirmation, so without this field it looks the same as a calm one. A label that was already confirmed can stay active through it.
 
 | Flag | Main inputs | Days to enter / exit |
 |---|---|---:|

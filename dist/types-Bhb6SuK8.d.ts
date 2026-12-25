@@ -5,6 +5,11 @@ interface RegimeResult {
     severity: Severity;
     score: number;
     signals: Record<string, number>;
+    /**
+     * The detector had too little history or undefined inputs that day, so this is not a calm reading.
+     * Only present when true. A label confirmed earlier can still be active on such a day.
+     */
+    unavailable?: true;
 }
 /** One detector's reading for one day, before it is graded against earlier days. */
 interface RawReading {
@@ -14,6 +19,8 @@ interface RawReading {
     signals: Record<string, number>;
     /** Grade "severe" whatever the score or gate. Only the crisis detector sets it. */
     override?: boolean;
+    /** The day could not be read. It still ranks and confirms as a score of 0 with the gate closed. */
+    unavailable?: true;
 }
 /** N prices, N consistently adjusted opens and N−1 simple returns in chronological order. */
 interface BenchmarkData {

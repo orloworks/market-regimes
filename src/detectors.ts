@@ -71,17 +71,20 @@ export function truncateData(data: BenchmarkData, daysBack: number): BenchmarkDa
   };
 }
 
+/** What a detector returns when its inputs are too short or undefined to read the day. */
+function unavailable(): RawReading {
+  return { active: false, score: 0, signals: {}, unavailable: true };
+}
+
 // ─── Detector: Crisis ───────────────────────────────────────────────────
 
 export function detectCrisis(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const spyPrices = data.spy.prices;
   const vtPrices = data.vt?.prices ?? [];
   const spyReturns = data.spy.returns;
   const tltReturns = data.tlt.returns;
 
-  if (spyPrices.length < 10 || spyReturns.length < 10) return OFF;
+  if (spyPrices.length < 10 || spyReturns.length < 10) return unavailable();
 
   // 1. SPY drawdown depth from trailing 252-day high
   const lookback = Math.min(spyPrices.length, 252);
@@ -151,7 +154,7 @@ export function detectCrisis(data: BenchmarkData): RawReading {
   };
 
   if (Object.values(signals).some((v) => isNaN(v))) {
-    return OFF;
+    return unavailable();
   }
 
   // Extreme drawdowns grade as severe whatever the score:
@@ -196,10 +199,8 @@ export function detectCrisis(data: BenchmarkData): RawReading {
 // ─── Detector: Volatile ─────────────────────────────────────────────────
 
 export function detectVolatile(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const spyReturns = data.spy.returns;
-  if (spyReturns.length < 21) return OFF;
+  if (spyReturns.length < 21) return unavailable();
 
   // 1. Current 21-day realized volatility, annualized
   const recent21 = spyReturns.slice(-21);
@@ -216,7 +217,7 @@ export function detectVolatile(data: BenchmarkData): RawReading {
 
   const signals: Record<string, number> = { vol21, volPercentile };
 
-  if (isNaN(vol21) || isNaN(volPercentile)) return OFF;
+  if (isNaN(vol21) || isNaN(volPercentile)) return unavailable();
 
   // Activation gate: vol must be genuinely elevated (≥20% annualized).
   // Long-term SPY vol averages ~15%, so 20% is meaningfully above normal.
@@ -232,10 +233,8 @@ export function detectVolatile(data: BenchmarkData): RawReading {
 // ─── Detector: Trend Drawdown ───────────────────────────────────────────
 
 export function detectTrendDrawdown(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const spyPrices = data.spy.prices;
-  if (spyPrices.length < 50) return OFF;
+  if (spyPrices.length < 50) return unavailable();
 
   // 1. Death cross: 50-day SMA below 200-day SMA
   // SMA200 may not be available for early data — treat as neutral if missing.
@@ -244,7 +243,7 @@ export function detectTrendDrawdown(data: BenchmarkData): RawReading {
   const lastSma50 = sma50[sma50.length - 1]!;
   const lastSma200 = sma200.length > 0 ? sma200[sma200.length - 1]! : NaN;
 
-  if (isNaN(lastSma50)) return OFF;
+  if (isNaN(lastSma50)) return unavailable();
 
   const hasSma200 = !isNaN(lastSma200) && lastSma200 > 0;
   const maCrossover = hasSma200 ? lastSma50 / lastSma200 : 1;
@@ -285,7 +284,7 @@ export function detectTrendDrawdown(data: BenchmarkData): RawReading {
     trendScore,
   };
 
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
 
   // Activation gate: drawdown from peak is the primary gate (≥10%).
   // Death cross is a weight component but NOT required — it lags too much
@@ -302,12 +301,10 @@ export function detectTrendDrawdown(data: BenchmarkData): RawReading {
 // ─── Detector: Choppy ───────────────────────────────────────────────────
 
 export function detectChoppy(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const spyPrices = data.spy.prices;
   const spyReturns = data.spy.returns;
 
-  if (spyPrices.length < 63 || spyReturns.length < 63) return OFF;
+  if (spyPrices.length < 63 || spyReturns.length < 63) return unavailable();
 
   // 1. SMA flatness
   const sma50 = SMA(spyPrices, 50);
@@ -374,7 +371,7 @@ export function detectChoppy(data: BenchmarkData): RawReading {
     chopScore,
   };
 
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
 
   // Activation gate: require mean-reversion signal (variance ratio below 1)
   // AND price-SMA oscillation, EXCLUDING genuine volatile markets (vol >30%)
@@ -393,27 +390,25 @@ export function detectChoppy(data: BenchmarkData): RawReading {
 // ─── Detector: Inflationary ─────────────────────────────────────────────
 
 export function detectInflationary(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const tipPrices = data.tip?.prices ?? [];
   const tltPrices = data.tlt.prices;
   const gldPrices = data.gld?.prices ?? [];
   const dbcPrices = data.dbc?.prices ?? [];
 
-  if (tipPrices.length < 64 || tltPrices.length < 64 || gldPrices.length < 64 || dbcPrices.length < 64) return OFF;
+  if (tipPrices.length < 64 || tltPrices.length < 64 || gldPrices.length < 64 || dbcPrices.length < 64) return unavailable();
 
   const tipLast = tipPrices[tipPrices.length - 1]!;
   const tltLast = tltPrices[tltPrices.length - 1]!;
   const gldLast = gldPrices[gldPrices.length - 1]!;
   const dbcLast = dbcPrices[dbcPrices.length - 1]!;
-  if (!tipLast || !tltLast || !gldLast || !dbcLast) return OFF;
-  if (isNaN(tipLast) || isNaN(tltLast) || isNaN(gldLast) || isNaN(dbcLast)) return OFF;
+  if (!tipLast || !tltLast || !gldLast || !dbcLast) return unavailable();
+  if (isNaN(tipLast) || isNaN(tltLast) || isNaN(gldLast) || isNaN(dbcLast)) return unavailable();
 
   // 1. TIP/TLT ratio trend: TIPS outperforming nominal bonds
   const tipTltLast = tipLast / tltLast;
   const idx63 = tipPrices.length - 64;
   const tipTlt63Ago = tipPrices[idx63]! / tltPrices[idx63]!;
-  if (!tipTlt63Ago || isNaN(tipTlt63Ago) || tipTlt63Ago === 0) return OFF;
+  if (!tipTlt63Ago || isNaN(tipTlt63Ago) || tipTlt63Ago === 0) return unavailable();
   const tipTltRatio63 = tipTltLast / tipTlt63Ago - 1;
   const tipTltScore = clamp(tipTltRatio63 / 0.05, 0, 1);
 
@@ -453,7 +448,7 @@ export function detectInflationary(data: BenchmarkData): RawReading {
     inflationScore,
   };
 
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
 
   // Activation gate: the TIP/TLT relative-price proxy must be clearly rising —
   // this is required. At least ONE of {bonds weakening, commodity confirmation}
@@ -483,13 +478,11 @@ export function detectInflationary(data: BenchmarkData): RawReading {
 // ─── Detector: QE / Risk-On ─────────────────────────────────────────────
 
 export function detectQE(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const spyReturns = data.spy.returns;
   const tltReturns = data.tlt.returns;
   const spyPrices = data.spy.prices;
 
-  if (spyReturns.length < 63 || tltReturns.length < 63 || spyPrices.length < 50) return OFF;
+  if (spyReturns.length < 63 || tltReturns.length < 63 || spyPrices.length < 50) return unavailable();
 
   // 1. Equity momentum: sustained broad equity uptrend
   const spyReturn63 = comp(spyReturns.slice(-63));
@@ -552,7 +545,7 @@ export function detectQE(data: BenchmarkData): RawReading {
     qeScore,
   };
 
-  if (isNaN(qeScore)) return OFF;
+  if (isNaN(qeScore)) return unavailable();
 
   // Activation gate: equity momentum must be present AND price above trend
   // AND either low vol (melt-up) or negative equity-bond correlation.
@@ -590,8 +583,6 @@ export function detectQE(data: BenchmarkData): RawReading {
  *
  */
 export function detectNewsDriven(data: BenchmarkData): RawReading {
-  const OFF: RawReading = { active: false, score: 0, signals: {} };
-
   const spyPrices = data.spy.prices;
   const spyOpens = data.spy.opens;
   const spyReturns = data.spy.returns;
@@ -599,8 +590,8 @@ export function detectNewsDriven(data: BenchmarkData): RawReading {
   const qqqOpens = data.qqq.opens;
   const qqqReturns = data.qqq.returns;
 
-  if (spyPrices.length < 42 || spyOpens.length < 42) return OFF;
-  if (spyReturns.length < 42) return OFF;
+  if (spyPrices.length < 42 || spyOpens.length < 42) return unavailable();
+  if (spyReturns.length < 42) return unavailable();
 
   // 1. Large gap frequency: overnight gaps in last 21 days.
   // Bug 4: use vol-normalized threshold so "large" is relative to the current
@@ -674,7 +665,7 @@ export function detectNewsDriven(data: BenchmarkData): RawReading {
     newsScore,
   };
 
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
 
   // Activation gate: require BOTH elevated return outliers AND frequent large
   // gaps. Either alone is too common; together they indicate a genuinely
@@ -711,6 +702,34 @@ export function detectAllRegimesRaw(
   return results;
 }
 
+/**
+ * Read and grade the last `count` days, oldest first, without the confirmation days.
+ * Shared by detectAllRegimes and classifyRegimeSeries, which adds the confirmation days.
+ * Both check first that the arrays line up.
+ */
+export function gradeLastDays(data: BenchmarkData, count: number): Array<Record<RegimeType, RegimeResult>> {
+  const read = Math.max(count, Math.min(data.spy.prices.length, count + PERCENTILE_HISTORY_DAYS));
+  const readings = Array.from({ length: read }, (_, i) => detectAllRegimesRaw(truncateData(data, read - 1 - i)));
+  const byRegime = REGIME_TYPES.map((rt) => ({ rt, days: readings.map((day) => day[rt]) }));
+
+  return Array.from({ length: count }, (_, k) => {
+    const i = read - count + k;
+    const results = {} as Record<RegimeType, RegimeResult>;
+    for (const { rt, days } of byRegime) {
+      const today = days[i]!;
+      const { severity, percentile } = gradeAt(days, i);
+      results[rt] = {
+        active: severity !== "off",
+        severity,
+        score: percentile,
+        signals: { ...today.signals, rawScore: today.score, percentile },
+        ...(today.unavailable ? { unavailable: true } : {}),
+      };
+    }
+    return results;
+  });
+}
+
 // ─── Graded snapshot (main public API) ─────────────────────────────────
 
 /**
@@ -724,20 +743,5 @@ export function detectAllRegimes(
   data: BenchmarkData
 ): Record<RegimeType, RegimeResult> {
   assertAligned(data, data.spy.prices.length);
-  const priorDays = Math.max(0, Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 1));
-  const days = Array.from({ length: priorDays + 1 }, (_, i) =>
-    detectAllRegimesRaw(truncateData(data, priorDays - i)));
-
-  const results = {} as Record<RegimeType, RegimeResult>;
-  for (const rt of REGIME_TYPES) {
-    const { severity, percentile } = gradeAt(days.map((day) => day[rt]), priorDays);
-    const today = days[priorDays]![rt];
-    results[rt] = {
-      active: severity !== "off",
-      severity,
-      score: percentile,
-      signals: { ...today.signals, rawScore: today.score, percentile },
-    };
-  }
-  return results;
+  return gradeLastDays(data, 1)[0]!;
 }

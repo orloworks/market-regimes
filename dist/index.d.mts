@@ -1,5 +1,5 @@
-import { a as BenchmarkData, R as RegimeType, b as RegimeResult, c as RawReading, S as Severity, B as BenchmarkDataWithDates } from './types-CLWOXwD1.mjs';
-export { C as CONFIRMATION_RULES, d as REGIME_DETECTOR_VERSION, e as REGIME_TYPES } from './types-CLWOXwD1.mjs';
+import { a as BenchmarkData, R as RegimeType, b as RegimeResult, c as RawReading, S as Severity, B as BenchmarkDataWithDates } from './types-Bhb6SuK8.mjs';
+export { C as CONFIRMATION_RULES, d as REGIME_DETECTOR_VERSION, e as REGIME_TYPES } from './types-Bhb6SuK8.mjs';
 
 /**
  * Regime detectors — pure functions, zero framework dependencies.
@@ -54,8 +54,8 @@ declare const PERCENTILE_HISTORY_DAYS = 504;
 declare function severityFromPercentile(pctile: number): Severity;
 
 /**
- * Classify every day of a series: read all days, grade each against the days before it
- * (gradeAt, shared with the detectAllRegimes snapshot), then apply the confirmation days.
+ * Classify every day of a series: grade each one as the detectAllRegimes snapshot does
+ * (gradeLastDays), then apply the confirmation days.
  */
 
 /** One result per date, using only data known at that day's close. `score` is the percentile rank (0–1). */

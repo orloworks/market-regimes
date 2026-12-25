@@ -14,8 +14,8 @@
  *   - choppy:       No primary source with dated episodes exists — empty eventWindows,
  *                   so no convergence tests are generated for that regime.
  *
- * Requires testdata/benchmark-data-full.json (5644+ days of market data).
- * If the file is missing, tests are skipped with an informative message.
+ * Requires testdata/benchmark-data-full.json, built by scripts/fetch-testdata.ts.
+ * Without it every test here is skipped, with a warning that says how to get it.
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -44,6 +44,12 @@ interface TargetFile {
 
 const hasTestData = fs.existsSync(TESTDATA_PATH);
 const hasTargets = fs.existsSync(TARGETS_DIR);
+
+if (!hasTestData)
+  console.warn(
+    "Skipping every real-history test in tests/convergence.test.ts: tests/testdata/benchmark-data-full.json is missing.\n" +
+    "To run them, download it first: bun run scripts/fetch-testdata.ts",
+  );
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 

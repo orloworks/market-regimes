@@ -19,17 +19,24 @@ function yahoo(from = 0, days = 5, first = FIRST) {
   });
 }
 
-function fredCsv(months = 16) {
-  const rows = Array.from({ length: months }, (_, i) =>
-    `${new Date(Date.UTC(2022, 10 + i, 1)).toISOString().slice(0, 10)},${1000 + i}`);
-  return new Response(["observation_date,M2SL", ...rows].join("\n"));
+/** Monthly M2 from Jan 2020 (1000) up by 1 a month, from the requested start as FRED serves it. "." marks a missing month. */
+function fred(url: string, missing: string[] = []) {
+  const params = new URL(url).searchParams;
+  const start = params.get("cosd") ?? params.get("observation_start")!;
+  const observations = Array.from({ length: 49 }, (_, i) => {
+    const date = new Date(Date.UTC(2020, i, 1)).toISOString().slice(0, 10);
+    return { date, value: missing.includes(date) ? "." : String(1000 + i) };
+  }).filter((o) => o.date >= start);
+  return params.has("api_key")
+    ? Response.json({ observations })
+    : new Response(["observation_date,M2SL", ...observations.map((o) => `${o.date},${o.value}`)].join("\n"));
 }
 
 /** Every download succeeds except those overridden by ticker, or by "M2". */
-function stub(overrides: Record<string, () => Response> = {}) {
+function stub(overrides: Record<string, (url: string) => Response> = {}) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const key = TICKERS.find((t) => url.includes(`/chart/${t}?`)) ?? "M2";
-    return (overrides[key] ?? (key === "M2" ? () => fredCsv() : () => yahoo()))();
+    return (overrides[key] ?? (key === "M2" ? fred : () => yahoo()))(url);
   }));
 }
 
@@ -68,19 +75,19 @@ describe("fetchBenchmarkData", () => {
     await expect(load()).rejects.toThrow("no usable M2 growth");
   });
 
-  it.each([undefined, "key"])("skips a month FRED marks as missing (API key: %s)", async (fredApiKey) => {
-    const months = Array.from({ length: 13 }, (_, i) => ({
-      date: new Date(Date.UTC(2022, 9 + i, 1)).toISOString().slice(0, 10), value: String(1000 + i),
-    }));
-    const observations = [...months, { date: "2023-11-01", value: "." }];
-    stub({
-      M2: () => fredApiKey
-        ? Response.json({ observations })
-        : new Response(["observation_date,M2SL", ...observations.map((o) => `${o.date},${o.value}`)].join("\n")),
+  // January 2024 uses November 2023 (1046) against November 2022 (1034).
+  it.each([undefined, "key"].flatMap((key) => [
+    { key, missing: [], month: 1046 },
+    { key, missing: ["2023-11-01"], month: 1045 }, // October instead
+    { key, missing: ["2022-11-01"], month: 1045 }, // no 13-month growth
+    { key, missing: ["2023-11-01", "2022-10-01"], month: 1044 },
+  ]))("uses the latest M2 month with a year-earlier value (API key: $key, missing: $missing)", async ({ key, missing, month }) => {
+    stub({ M2: (url) => fred(url, missing) });
+    const { m2 } = await fetchBenchmarkData({
+      startDate: "2024-01-02", endDate: "2024-01-08", rateLimitMs: 0, fredApiKey: key,
     });
-    const data = await fetchBenchmarkData({ startDate: "2024-01-02", endDate: "2024-01-08", rateLimitMs: 0, fredApiKey });
-    expect(data.m2!.values[0]).toBe(1012);
-    expect(data.m2!.yoyGrowth[0]).toBe(12 / 1000);
+    expect(m2!.values[0]).toBe(month);
+    expect(m2!.yoyGrowth[0]).toBe(12 / (month - 12));
   });
 
   it("keeps leading NaN for a ticker that starts inside the range", async () => {
@@ -93,17 +100,12 @@ describe("fetchBenchmarkData", () => {
   // West of UTC, local-time arithmetic turns "12 months before March 2021" into February 2020.
   it.each(["UTC", "America/Los_Angeles", "Pacific/Auckland"])("dates M2 by publication and compares 12 months, in %s", async (tz) => {
     vi.stubEnv("TZ", tz);
-    // Daily rows Apr 29 to May 3, 2021. FRED serves Jan 2020 (1000) to May 2021 (1016).
+    // Daily rows Apr 29 to May 3, 2021. M2 is 1000 in Jan 2020 and 1015 in Apr 2021.
     const first = Date.UTC(2021, 3, 29) / 1000;
-    const months = Array.from({ length: 17 }, (_, i) =>
-      `${new Date(Date.UTC(2020, i, 1)).toISOString().slice(0, 10)},${1000 + i}`);
-    stub({
-      ...Object.fromEntries(TICKERS.map((t) => [t, () => yahoo(0, 5, first)])),
-      M2: () => new Response(["observation_date,M2SL", ...months].join("\n")),
-    });
+    stub(Object.fromEntries(TICKERS.map((t) => [t, () => yahoo(0, 5, first)])));
     const { m2 } = await fetchBenchmarkData({ startDate: "2021-04-29", endDate: "2021-05-04", rateLimitMs: 0 });
     expect(m2!.values).toEqual([1013, 1013, 1014, 1014, 1014]); // February, then March from May 1
     expect(m2!.yoyGrowth).toEqual([12 / 1001, 12 / 1001, 12 / 1002, 12 / 1002, 12 / 1002]);
-    expect(vi.mocked(fetch).mock.calls.at(-1)![0]).toContain("cosd=2020-02-01");
+    expect(vi.mocked(fetch).mock.calls.at(-1)![0]).toContain("cosd=2019-11-01");
   });
 });

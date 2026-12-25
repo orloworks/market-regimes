@@ -4,7 +4,7 @@
 
 ## Weekly comparison
 
-The inputs were ten related Composer backtests from the November 2026 Trade Conductor symphony review (the original `bt` set with 3 bp modeled internal slippage). The common market archive covers July 30, 2002 through April 24, 2026. The last complete weekly exit is April 20, 2026. There are 5,097 scored strategy-weeks across **837 distinct signal weeks**. Each model used the same dates within a strategy, with no missing-feature skips.
+The inputs were ten related, private Composer backtests, each with 3 bp of modeled internal slippage. The common market archive covers July 30, 2002 through April 24, 2026. The last complete weekly exit is April 20, 2026. There are 5,097 scored strategy-weeks across **837 distinct signal weeks**. Each model used the same dates within a strategy, with no missing-feature skips.
 
 Each week, estimate the strategy’s next holding-period return at the last close of the week. Enter at the next close. Compare against the same expanding ridge regression using only the strategy's own history and basic SPY and TLT features. Train on at least 104 fully completed outcomes. The [protocol and commands](../research/README.md) specify every window, group, trade, target and uncertainty calculation.
 
@@ -26,7 +26,7 @@ A gain of +10% means the model reduced mean squared forecast error by 10% relati
 | Magnitude surprise, follow-up | +12.77% | 9 | +11.63% | 8 |
 | Correlation surprise, follow-up | −0.15% | 1 | −0.17% | 2 |
 
-The controls themselves beat an expanding historical mean on returns for six strategies and on volatility for nine. The five flags cover volatility, trend drawdown, choppiness, inflation and crisis. The archive mixes raw opens with adjusted closes, and the M2 observations lack release vintages. We excluded the news and QE flags. The [original pilot](paper-audit.md) gives the individual flag intervals and documents the prior look-ahead bug.
+The controls themselves beat an expanding historical mean on returns for six strategies and on volatility for nine. The five flags cover volatility, trend drawdown, choppiness, inflation and crisis. The archive mixes raw opens with adjusted closes, and the M2 observations lack release vintages. We excluded the news and QE flags. The [original pilot](paper-audit.md) documents the prior look-ahead bug.
 
 ## Where the apparent improvement comes from
 
@@ -34,7 +34,7 @@ The controls themselves beat an expanding historical mean on returns for six str
 
 With magnitude already included in the controls, adding turbulence changed median return accuracy by **−0.13%** with two wins. Adding correlation surprise changed it by **−0.23%** with no wins. The evidence is consistent with simple shock size explaining much of the initial result.
 
-Individual strategies and their results are private. This page reports only figures combined across all ten.
+Individual strategies and their results are private, so this page reports only medians, counts and totals across them.
 
 The paired 13-week block bootstrap gives a 95% interval of **−0.06% to +22.14%** for median magnitude return gain and **−0.35% to +20.46%** for volatility gain. The median flag return interval is −6.35% to −0.95%. Across 130 weekly strategy/group return comparisons, **no simultaneous interval lies entirely above zero**. The bootstrap preserves shared weeks across strategies and conditions on the already fitted forecasts. It cannot undo strategy selection or the decision to investigate magnitude after seeing turbulence.
 
@@ -44,17 +44,17 @@ The paired 13-week block bootstrap gives a 95% interval of **−0.06% to +22.14%
 - **Sensitivity to extremes.** Magnitude improves mean absolute error by a median 3.48%. Clipping each predictor to the observed training range gives a magnitude squared-error gain of +11.08%. The combined model changes from −23.87% to +10.72% with clipping. Its forecasts are unstable under extrapolation.
 - **Different horizons.** On the same weekly decision schedule, magnitude return gains for 1, 5, 21 and 63 sessions from entry are +2.38%, +10.81%, +4.25% and +1.08%. Corresponding flag gains are −6.99%, −3.16%, −4.52% and −2.33%. Longer outcomes overlap. They do not provide independent replications.
 - **Versions.** Seven of ten backtests have no scored weeks after their last recorded semantic edit. Among the other three, the 225 post-edit observations give a median magnitude gain of +32.68%. Excluding April 2025 leaves 213 observations and a gain of −4.86%. All dates predate this research and the detector changes. No untouched prospective period was available.
-- **Downside.** There were 54 weekly breaches of a 5% loss from entry at any held close. Two strategies account for 45. Four strategies have zero control Brier loss, making their relative comparisons undefined. The historical frequency beat the regression controls for all six remaining strategies. Magnitude helped two and flags helped one.
+- **Downside.** There were 54 weekly breaches of a 5% loss from entry at any held close. Most came from a small minority of the strategies. Four strategies have zero control Brier loss, making their relative comparisons undefined. The historical frequency beat the regression controls for all six remaining strategies. Magnitude helped two and flags helped one.
 - **Costed sizing.** Targeting 15% annual volatility with magnitude forecasts and a 100% exposure cap gave a median average target of 99.18%. Against the fixed target matched to each strategy's average, annualized volatility fell for all ten by a median 1.41 percentage points. Annualized growth fell for all ten by a median 2.72 points. Maximum drawdown improved for four. The fixed target uses hindsight. Against control-based sizing, magnitude improved annualized growth for two. The simulation charges 3 bp per dollar of allocation turnover and assumes zero cash yield.
 
 ## Next decision
 
 Freeze the magnitude-only addition, the control set, strategy versions and the weekly loss before collecting new observations. Keep the historical mean in the comparison. Archive each forecast, input vintage, actual position and next executable close as they occur. Retain retired strategies in the evaluation universe. Decide on allocation changes separately from statistical improvement, using costs and a risk budget chosen in advance.
 
-The local archive can be replayed from this checkout when the sibling Trade Conductor project is present.
+To run the same comparison on your own strategies, put one NAV file per strategy in a directory, as the [research guide](../research/README.md#strategy-inputs) describes.
 
 ```sh
-npm run research:strategies -- ../trade-conductor-v5/.plan-history/experiments/symphony-review-2026-11/bt
+npm run research:strategies -- "$NAV_DIR"
 ```
 
 For replication, the benchmark SHA-256 is `0d2cdef94accc114f6209fbae53275f20544a27574c6225032d9eb393e8f841e`. The locally generated results include per-input hashes and individual forecasts. No private NAV files are distributed here.

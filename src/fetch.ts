@@ -30,7 +30,7 @@ interface YahooResponse {
 }
 
 interface FetchOptions {
-  /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) for full history. */
+  /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) to rank against 504 complete readings. */
   lookbackDays?: number;
   /** Start date override (ISO string, e.g. "2020-01-01"). Takes precedence over lookbackDays. */
   startDate?: string;
@@ -75,13 +75,16 @@ interface M2Series {
  */
 const M2_LAG_MONTHS = 2;
 
+/** Extra months requested so that a month FRED marks as missing leaves an earlier one to use. */
+const M2_SPARE_MONTHS = 3;
+
 /** First day of the month `n` months before an ISO date, in any timezone. */
 function monthsBefore(date: string, n: number): string {
   return new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 10);
 }
 
 async function fetchFredM2(startDate: string, endDate: string, apiKey?: string): Promise<Map<string, number>> {
-  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12);
+  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12 + M2_SPARE_MONTHS);
 
   if (apiKey) {
     // Authenticated FRED API
@@ -112,17 +115,17 @@ async function fetchFredM2(startDate: string, endDate: string, apiKey?: string):
 }
 
 function buildM2DailySeries(monthlyM2: Map<string, number>, tradingDates: string[]): M2Series {
-  const monthlyDates = [...monthlyM2.keys()].sort();
-
-  const latestUpTo = (date: string) => monthlyDates.filter((d) => d <= date).pop();
+  // Only months that can be compared with exactly 12 months earlier.
+  const usable = [...monthlyM2.keys()]
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && monthlyM2.has(monthsBefore(d, 12))).sort();
   const values: number[] = [];
   const yoyGrowth: number[] = [];
 
   for (const date of tradingDates) {
-    const month = latestUpTo(monthsBefore(date, M2_LAG_MONTHS));
-    const yearEarlier = month && latestUpTo(monthsBefore(month, 12));
+    const latest = monthsBefore(date, M2_LAG_MONTHS);
+    const month = usable.filter((d) => d <= latest).pop();
     const value = month ? monthlyM2.get(month)! : NaN;
-    const prior = yearEarlier ? monthlyM2.get(yearEarlier)! : NaN;
+    const prior = month ? monthlyM2.get(monthsBefore(month, 12))! : NaN;
     const growth = (value - prior) / prior;
     // Also catches an HTML page served with status 200 by the CSV endpoint.
     if (!Number.isFinite(growth)) throw new Error(`FRED returned no usable M2 growth for ${date}`);

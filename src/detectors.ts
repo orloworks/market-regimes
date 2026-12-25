@@ -32,6 +32,25 @@ import {
 } from "./helpers";
 
 /**
+ * Reject arrays that do not all end on the same day. truncateData cuts from the end, so a
+ * shorter one would silently give every past day later data than it should have.
+ */
+export function assertAligned(data: BenchmarkData, days: number): void {
+  for (const name of ["spy", "qqq", "tlt", "vt", "tip", "gld", "dbc", "m2"] as const) {
+    const series = data[name];
+    if (name === "m2" && !series) continue;
+    const required = ["spy", "qqq", "tlt"].includes(name) ? ["prices", "opens", "returns"]
+      : name === "m2" ? ["values", "yoyGrowth"] : ["prices", "returns"];
+    for (const field of required) {
+      const expected = field === "returns" ? Math.max(0, days - 1) : days;
+      const actual = (series as Record<string, number[]> | undefined)?.[field]?.length;
+      if (actual !== expected)
+        throw new RangeError(`Expected ${expected} entries in ${name}.${field}, got ${actual ?? "none"}`);
+    }
+  }
+}
+
+/**
  * What the data looked like `daysBack` trading days ago.
  *
  * Cuts the same number of entries off the end of every array, so all of them must end on
@@ -704,6 +723,7 @@ export function detectAllRegimesRaw(
 export function detectAllRegimes(
   data: BenchmarkData
 ): Record<RegimeType, RegimeResult> {
+  assertAligned(data, data.spy.prices.length);
   const priorDays = Math.max(0, Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 1));
   const days = Array.from({ length: priorDays + 1 }, (_, i) =>
     detectAllRegimesRaw(truncateData(data, priorDays - i)));

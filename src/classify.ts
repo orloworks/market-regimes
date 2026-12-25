@@ -6,7 +6,7 @@
 import type { BenchmarkDataWithDates, RegimeResult, RegimeType } from "./types";
 import { REGIME_TYPES } from "./types";
 import { confirmSeverities } from "./confirmation";
-import { detectAllRegimesRaw, truncateData } from "./detectors";
+import { assertAligned, detectAllRegimesRaw, truncateData } from "./detectors";
 import { gradeAt } from "./grade";
 
 /** One result per date, using only data known at that day's close. `score` is the percentile rank (0–1). */
@@ -14,6 +14,7 @@ export function classifyRegimeSeries(
   input: BenchmarkDataWithDates
 ): Array<Record<RegimeType, RegimeResult>> {
   const { dates } = input;
+  assertAligned(input, dates.length);
   const rawByDay = dates.map((_, i) => detectAllRegimesRaw(truncateData(input, dates.length - 1 - i)));
   const results = dates.map(() => ({}) as Record<RegimeType, RegimeResult>);
 

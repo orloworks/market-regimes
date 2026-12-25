@@ -114,6 +114,19 @@ function gradeAt(readings, i) {
 }
 
 // src/detectors.ts
+function assertAligned(data, days) {
+  for (const name of ["spy", "qqq", "tlt", "vt", "tip", "gld", "dbc", "m2"]) {
+    const series = data[name];
+    if (name === "m2" && !series) continue;
+    const required = ["spy", "qqq", "tlt"].includes(name) ? ["prices", "opens", "returns"] : name === "m2" ? ["values", "yoyGrowth"] : ["prices", "returns"];
+    for (const field of required) {
+      const expected = field === "returns" ? Math.max(0, days - 1) : days;
+      const actual = series?.[field]?.length;
+      if (actual !== expected)
+        throw new RangeError(`Expected ${expected} entries in ${name}.${field}, got ${actual ?? "none"}`);
+    }
+  }
+}
 function truncateData(data, daysBack) {
   if (daysBack <= 0) return data;
   const s = (arr) => arr.slice(0, -daysBack);
@@ -542,6 +555,7 @@ function detectAllRegimesRaw(data) {
   return results;
 }
 function detectAllRegimes(data) {
+  assertAligned(data, data.spy.prices.length);
   const priorDays = Math.max(0, Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 1));
   const days = Array.from({ length: priorDays + 1 }, (_, i) => detectAllRegimesRaw(truncateData(data, priorDays - i)));
   const results = {};
@@ -574,6 +588,7 @@ function confirmSeverities(regimeType, proposed) {
 // src/classify.ts
 function classifyRegimeSeries(input) {
   const { dates } = input;
+  assertAligned(input, dates.length);
   const rawByDay = dates.map((_, i) => detectAllRegimesRaw(truncateData(input, dates.length - 1 - i)));
   const results = dates.map(() => ({}));
   for (const rt of REGIME_TYPES) {
@@ -694,13 +709,17 @@ function centered(x) {
   const mean2 = average(x);
   return x.map((v) => v - mean2);
 }
+function isConstant(x, d) {
+  const squares = (v) => v.reduce((a, b) => a + b * b, 0);
+  return squares(d) <= 1e-20 * squares(x);
+}
 function varianceRatio(returns, q) {
   const n = returns.length;
   if (!Number.isInteger(q) || q < 2 || q >= n) throw new RangeError("Require 2 <= q < sample size");
   if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite returns");
   const d = centered(returns);
+  if (isConstant(returns, d)) return null;
   const ss = d.reduce((a, v) => a + v * v, 0);
-  if (!ss || returns.every((v) => v === returns[0])) return null;
   let window = 0, overlapping = 0;
   for (let i = 0; i < n; i++) {
     window += d[i];
@@ -722,8 +741,8 @@ function modifiedRescaledRange(returns, lag) {
   if (n < 2 || !Number.isInteger(lag) || lag < 0 || lag >= n)
     throw new RangeError("Require n >= 2 and 0 <= lag < n");
   if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite returns");
-  if (returns.every((v) => v === returns[0])) return null;
   const d = centered(returns);
+  if (isConstant(returns, d)) return null;
   let sum = 0, low = 0, high = 0;
   for (const v of d) {
     sum += v;

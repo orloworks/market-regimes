@@ -20,14 +20,20 @@ function centered(x: readonly number[]) {
   return x.map((v) => v - mean);
 }
 
+/** No variation beyond the rounding noise left by equal price ratios. `d` is `x` centered. */
+function isConstant(x: readonly number[], d: readonly number[]) {
+  const squares = (v: readonly number[]) => v.reduce((a, b) => a + b * b, 0);
+  return squares(d) <= 1e-20 * squares(x);
+}
+
 /** Lo & MacKinlay (1988), equations 12–13 and 19–20. Pass one-period log returns. */
 export function varianceRatio(returns: readonly number[], q: number) {
   const n = returns.length;
   if (!Number.isInteger(q) || q < 2 || q >= n) throw new RangeError("Require 2 <= q < sample size");
   if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite returns");
   const d = centered(returns);
+  if (isConstant(returns, d)) return null;
   const ss = d.reduce((a, v) => a + v * v, 0);
-  if (!ss || returns.every((v) => v === returns[0])) return null;
   let window = 0,
     overlapping = 0;
   for (let i = 0; i < n; i++) {
@@ -53,8 +59,8 @@ export function modifiedRescaledRange(returns: readonly number[], lag: number): 
   if (n < 2 || !Number.isInteger(lag) || lag < 0 || lag >= n)
     throw new RangeError("Require n >= 2 and 0 <= lag < n");
   if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite returns");
-  if (returns.every((v) => v === returns[0])) return null;
   const d = centered(returns);
+  if (isConstant(returns, d)) return null;
   let sum = 0,
     low = 0,
     high = 0;

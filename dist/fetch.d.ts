@@ -13,7 +13,7 @@ import { B as BenchmarkDataWithDates } from './types-CLWOXwD1.js';
  */
 
 interface FetchOptions {
-    /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) for full history. */
+    /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) to rank against 504 complete readings. */
     lookbackDays?: number;
     /** Start date override (ISO string, e.g. "2020-01-01"). Takes precedence over lookbackDays. */
     startDate?: string;

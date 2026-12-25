@@ -25,11 +25,12 @@ __export(fetch_exports, {
 module.exports = __toCommonJS(fetch_exports);
 var TICKERS = ["SPY", "QQQ", "TLT", "VT", "TIP", "GLD", "DBC"];
 var M2_LAG_MONTHS = 2;
+var M2_SPARE_MONTHS = 3;
 function monthsBefore(date, n) {
   return new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 10);
 }
 async function fetchFredM2(startDate, endDate, apiKey) {
-  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12);
+  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12 + M2_SPARE_MONTHS);
   if (apiKey) {
     const url2 = `https://api.stlouisfed.org/fred/series/observations?series_id=M2SL&observation_start=${fredStart}&observation_end=${endDate}&api_key=${apiKey}&file_type=json`;
     const response2 = await fetch(url2);
@@ -53,15 +54,14 @@ async function fetchFredM2(startDate, endDate, apiKey) {
   return monthly;
 }
 function buildM2DailySeries(monthlyM2, tradingDates) {
-  const monthlyDates = [...monthlyM2.keys()].sort();
-  const latestUpTo = (date) => monthlyDates.filter((d) => d <= date).pop();
+  const usable = [...monthlyM2.keys()].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && monthlyM2.has(monthsBefore(d, 12))).sort();
   const values = [];
   const yoyGrowth = [];
   for (const date of tradingDates) {
-    const month = latestUpTo(monthsBefore(date, M2_LAG_MONTHS));
-    const yearEarlier = month && latestUpTo(monthsBefore(month, 12));
+    const latest = monthsBefore(date, M2_LAG_MONTHS);
+    const month = usable.filter((d) => d <= latest).pop();
     const value = month ? monthlyM2.get(month) : NaN;
-    const prior = yearEarlier ? monthlyM2.get(yearEarlier) : NaN;
+    const prior = month ? monthlyM2.get(monthsBefore(month, 12)) : NaN;
     const growth = (value - prior) / prior;
     if (!Number.isFinite(growth)) throw new Error(`FRED returned no usable M2 growth for ${date}`);
     values.push(value);

@@ -6,13 +6,82 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
 
-from evaluate import forecast, predict, read_nav
+from evaluate import FLAGS, forecast, predict, prepare, read_nav
 from inputs import lagged_rates
-from scoring import gains, simulate, summarize
+from scoring import SEED, bootstrap, gains, simulate, summarize
 from rescore import subset
 
 
+FEATURES = {"flags": FLAGS, "squares": ["meanSquare1"]}
+
+
+def synthetic(cutoff=None):
+    """Weekdays of prices, measurements and one NAV. Everything after `cutoff` is replaced."""
+    days = [date(2015, 1, 5) + timedelta(days=i) for i in range(2000)]
+    days = [d for d in days if d.weekday() < 5]
+    n = len(days)
+    rng = np.random.default_rng(7)
+    r = rng.normal(0.0003, 0.01, size=(4, n - 1))
+    known = rng.normal(size=(6, n))
+    if cutoff is not None:
+        # Return i ends on day i + 1.
+        r[:, cutoff:] = np.random.default_rng(8).normal(0, 0.05, size=(4, n - 1 - cutoff))
+        r[:, cutoff] = 0.5  # a new high, so that a trailing maximum reading it would show
+        known[:, cutoff + 1 :] = 50
+    prices = 100 * np.cumprod(np.column_stack([np.ones(4), 1 + r]), axis=1)
+    data = {"dates": [str(d) for d in days]}
+    for i, name in enumerate(("spy", "tlt", "qqq", "vt", "tip", "gld", "dbc")):
+        data[name] = dict(prices=prices[min(i, 2)], returns=r[min(i, 2)])
+    rows = [
+        dict(
+            zip([*FLAGS, "meanSquare1"], [*(known[:5, i] > 0).astype(float), known[5, i]]),
+            date=str(d),
+            vol21=r[0, i - 21 : i].std(ddof=1) * np.sqrt(252) if i >= 21 else None,
+        )
+        for i, d in enumerate(days)
+    ]
+    return data, rows, dict(zip(days, prices[3]))
+
+
 class Timing(unittest.TestCase):
+    def test_forecasts_ignore_everything_after_the_signal_close(self):
+        for horizon in (None, 5):
+            data, rows, nav = synthetic()
+            before = forecast(prepare(data, rows, FEATURES, horizon), nav, None, horizon)
+            for k in (10, 60):
+                cutoff = data["dates"].index(before["dates"][k])
+                data2, rows2, nav2 = synthetic(cutoff)
+                after = forecast(prepare(data2, rows2, FEATURES, horizon), nav2, None, horizon)
+                np.testing.assert_array_equal(before["pred"][: k + 1], after["pred"][: k + 1])
+                self.assertFalse(np.array_equal(before["pred"][k + 1], after["pred"][k + 1]))
+
+    def test_market_features_and_holding_period(self):
+        data, rows, nav = synthetic()
+        spy, tlt = (np.asarray(data[k]["prices"]) for k in ("spy", "tlt"))
+        days, signals, models = prepare(data, rows, FEATURES, None)
+        for (t, finish, values), (following, *_) in zip(signals[:30], signals[1:]):
+            self.assertEqual(days[t].weekday(), 4)
+            self.assertEqual(finish, following + 1)
+            a, b = (np.diff(p[t - 21 : t + 1]) / p[t - 21 : t] for p in (spy, tlt))
+            expected = [
+                np.std(a, ddof=1),
+                spy[t] / max(spy[t - 251 : t + 1]) - 1,
+                spy[t] / spy[t - 63] - 1,
+                np.corrcoef(a, b)[0, 1],
+                *[rows[t][k] for k in [*FLAGS, "meanSquare1"]],
+            ]
+            np.testing.assert_allclose(values, expected, atol=1e-10)
+        self.assertEqual(models["squares"], [*range(7), 12])
+        curve = forecast((days, signals, models), nav, None, None)
+        value = np.array(list(nav.values()))
+        for i in (0, 50):
+            start, finish = (days.index(date.fromisoformat(curve[k][i])) for k in ("entries", "exits"))
+            held = value[start : finish + 1]
+            daily = np.diff(held) / held[:-1]
+            np.testing.assert_allclose(
+                curve["out"][i, :2], [held[-1] / held[0] - 1, np.std(daily, ddof=1) * np.sqrt(252)]
+            )
+
     def test_lagged_macro(self):
         known = {"2024-04-01": 2.1, "2024-04-05": 2.2}
         self.assertEqual(
@@ -98,6 +167,48 @@ class Evaluation(unittest.TestCase):
         self.assertIsNone(summary["volatility"]["median"])
         self.assertEqual(summary["volatility"]["defined"], 0)
 
+    def test_bootstrap_and_joint_band_match_a_plain_loop(self):
+        rng = np.random.default_rng(5)
+        dates = [str(i).zfill(4) for i in range(50)]
+        losses = rng.uniform(size=(50, 4, 1)), rng.uniform(size=(38, 4, 1))
+        curves = {
+            name: dict(dates=dates[-len(x) :], loss=x, meta={})
+            for name, x in zip(("first", "second"), losses)
+        }
+        draws, block = 100, 13
+        rng = np.random.default_rng(SEED)
+        starts = np.concatenate([rng.integers(50, size=(k, 4)) for k in (32, 32, 32, 4)])
+        samples = np.empty((draws, 2, 4, 1))
+        for d in range(draws):
+            weeks = [(s + k) % 50 for s in starts[d] for k in range(block)][:50]
+            for j, x in enumerate(losses):
+                missing = 50 - len(x)
+                samples[d, j] = gains(sum(x[w - missing] for w in weeks if w >= missing))
+        observed, actual = bootstrap(curves, block, draws)
+        np.testing.assert_allclose(actual, samples)
+        sd = samples[:, :, 2:, 0].std(axis=0, ddof=1)
+        largest = [abs((s[:, 2:, 0] - observed[:, 2:, 0]) / sd).max() for s in samples]
+        result = summarize(curves, ["mean", "controls", "a", "b"], ["return"], block, draws)
+        critical = np.percentile(largest, 95)
+        self.assertAlmostEqual(result["jointReturnCritical"], critical)
+        np.testing.assert_allclose(
+            result["strategies"]["second"]["scores"]["b"]["return"]["jointInterval"],
+            observed[1, 3, 0] + np.array([-1, 1]) * critical * sd[1, 1],
+        )
+
+    def test_no_median_interval_when_draws_drop_a_strategy(self):
+        # The second strategy's controls miss in one week only, so many draws leave its gain undefined.
+        full = np.random.default_rng(6).uniform(size=(60, 3, 1))
+        sparse = np.zeros_like(full)
+        sparse[30] = 1
+        dates = [str(i).zfill(4) for i in range(60)]
+        curves = {
+            k: dict(dates=dates, loss=x, meta={}) for k, x in dict(full=full, sparse=sparse).items()
+        }
+        summary = summarize(curves, ["mean", "controls", "extra"], ["return"], 13, 200)["summary"]
+        self.assertEqual(summary["extra"]["return"]["defined"], 2)
+        self.assertIsNone(summary["extra"]["return"]["interval"])
+
     def test_rescore_uses_signal_not_exit_date(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -106,10 +217,10 @@ class Evaluation(unittest.TestCase):
             )
             (root / "forecasts.csv").write_text(
                 "strategy,signal,actual_return,mean_return,controls_return,new_return\n"
-                "A,2025-01-03,1,0,0,-1\nA,2025-01-10,1,0,0,1\nA,2025-02-07,1,0,0,-1\n"
+                "A,2025-01-03,1,0,0,-1\nA,2025-01-10,1,0,0,0.5\nA,2025-02-07,1,0,0,-1\n"
             )
             name, n, gain = next(subset(root, ["2025-02"], True))
-            self.assertEqual((name, n, gain["new"]), ("A", 1, 100.0))
+            self.assertEqual((name, n, gain["new"]), ("A", 1, 75.0))
 
     def test_drift_fees_and_terminal_sale(self):
         entries, exits = np.array([0, 126]), np.array([126, 252])

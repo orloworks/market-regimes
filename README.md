@@ -57,15 +57,19 @@ For direct use, the package exports `varianceRatio`, `modifiedRescaledRange`, `f
 | `crisis` | Drawdowns, correlations and extreme losses | 1 / 10 |
 | `newsDriven` | Gaps, outliers and kurtosis | 3 / 5 |
 
-The `qe` and `newsDriven` labels describe market and money-supply proxies. They do not establish a central bank action or news event. `detectAllRegimes` grades the last day by the same rule as the series, without the confirmation days. Give it at least 757 closes so that it can rank against 504 complete readings. `detectAllRegimesRaw` and the individual detectors return the ungraded score and gate. See [types and confirmation rules](src/types.ts), [detector logic](src/detectors.ts), [grading](src/grade.ts) and [series logic](src/classify.ts).
+**`newsDriven` is currently always off.** Its gate was set on mismatched opening prices. With both prices adjusted it stays closed on every day from 2002 to April 2026 ([#13](https://github.com/orloworks/market-regimes/issues/13)).
 
-**Timing in detector version 8.** Supply $N$ dates, $N$ consistently adjusted closes, $N$ opens where required, and $N-1$ simple returns per ETF. Return at index $i$ runs from close $i$ to $i+1$. Historical classification now stops at the last completed return. Refresh old cached classifications, and re-fetch old data before relying on gaps or M2. M2 still requires point-in-time vintages for forecasting. `segmentReturnsByRegime` pairs equal array indices and truncates to the shorter input. Align the forward return interval yourself if using it for attribution.
+The `qe` and `newsDriven` labels describe market and money-supply proxies. They do not establish a central bank action or news event. `detectAllRegimes` grades the last day by the same rule as the series, without the confirmation days. Give it at least 757 closes so that it can rank against 504 complete readings. `volatile` also ranks volatility within all the history supplied, so its label can still depend on the start date. `detectAllRegimesRaw` and the individual detectors return the ungraded score and gate. See [types and confirmation rules](src/types.ts), [detector logic](src/detectors.ts), [grading](src/grade.ts) and [series logic](src/classify.ts).
+
+**Timing in detector version 8.** Supply $N$ dates, $N$ consistently adjusted closes, $N$ opens where required, and $N-1$ simple returns per ETF. The classifiers reject any other lengths, because arrays that end on different days would leak later data into earlier labels. Return at index $i$ runs from close $i$ to $i+1$. Historical classification now stops at the last completed return. Refresh old cached classifications, and re-fetch old data before relying on gaps or M2. M2 still requires point-in-time vintages for forecasting. `segmentReturnsByRegime` pairs equal array indices and truncates to the shorter input. Align the forward return interval yourself if using it for attribution.
 
 **Upgrading to version 8.** Labels change, so reclassify any stored history.
 
 - `fetchBenchmarkData` rejects instead of returning a series of `NaN` when a download fails.
 - `shouldTransition` is no longer exported. `classifyRegimeSeries` applies the confirmation days.
 - `detectAllRegimesRaw` and the individual detectors return `RawReading`, without `severity`. The gate is `active` and the crisis override is `override`, instead of the `_gateActive` and `_crisisOverride` signals.
+- `signals` in `classifyRegimeSeries` and `detectAllRegimes` results no longer include `_gateActive` or `_crisisOverride`. Read the gate from `detectAllRegimesRaw`.
+- `classifyRegimeSeries` and `detectAllRegimes` throw a `RangeError` when array lengths do not match, including missing `opens`.
 - `detectAllRegimes` ranks against every earlier day supplied, up to 504, where it used to skip the first 200.
 
 ## Verification

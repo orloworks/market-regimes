@@ -32,6 +32,12 @@ describe("published statistics", () => {
     expect(varianceRatio([-3, -2, -1, 1, 2, 3], 2)!.ratio).toBeGreaterThan(1);
     expect(varianceRatio([0.4, 0.4, 0.4], 2)).toBeNull();
     expect(modifiedRescaledRange([0, 0, 0], 0)).toBeNull();
+    // Steady growth leaves only rounding noise in the returns.
+    const steady = Array.from({ length: 253 }, (_, i) => 100 * 1.0003 ** i);
+    const returns = steady.slice(1).map((p, i) => Math.log(p / steady[i]!));
+    expect(new Set(returns).size).toBeGreaterThan(1);
+    expect(varianceRatio(returns, 2)).toBeNull();
+    expect(modifiedRescaledRange(returns, 5)).toBeNull();
     expect(() => varianceRatio(x, x.length)).toThrow();
     expect(() => modifiedRescaledRange(x, -1)).toThrow();
   });
@@ -105,6 +111,41 @@ it("computes explicit warm-ups, signed downside contributions and trailing trend
   expect(series[22]!.downsideMeanSquare22).toBeCloseTo(Math.log(2) ** 2 / 22, 12);
   expect(series[22]!.meanSquare5).toBe(0);
 });
+it("fills every field from its own estimator and window", () => {
+  const data = sample(700);
+  const logs = (prices: number[]) => prices.slice(1).map((p, i) => Math.log(p / prices[i]!));
+  const spy = logs(data.spy.prices), tlt = logs(data.tlt.prices);
+  const implied = impliedVolatilitySeries(Object.values(data.vix));
+  const high = filteredHighVolatility(spy);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const out = measureRegimeSeries(data);
+  for (const i of [600, 699]) {
+    // The return at index i - 1 ends at close i.
+    const last = (r: number[], n: number) => r.slice(i - n, i);
+    const [vr2, vr5, vr10] = [2, 5, 10].map((q) => varianceRatio(last(spy, 252), q)!);
+    const expected = {
+      ...implied[i]!,
+      meanSquare1: spy[i - 1]! ** 2,
+      meanSquare5: mean(last(spy, 5).map((r) => r * r)),
+      meanSquare22: mean(last(spy, 22).map((r) => r * r)),
+      downsideMeanSquare22: mean(last(spy, 22).map((r) => Math.min(r, 0) ** 2)),
+      highVolProbability: high[i - 1]!,
+      vr2: vr2!.ratio, vr5: vr5!.ratio, vr10: vr10!.ratio,
+      vr2Z: vr2!.robustZ, vr5Z: vr5!.robustZ, vr10Z: vr10!.robustZ,
+      modifiedRange: modifiedRescaledRange(last(spy, 252), 5),
+      maGap200: data.spy.prices[i]! / mean(data.spy.prices.slice(i - 199, i + 1)) - 1,
+      logReturn252: Math.log(data.spy.prices[i]! / data.spy.prices[i - 252]!),
+      ...turbulenceComponents(last(spy, 253), last(tlt, 253)), // 252 earlier pairs, then today's
+      breakeven10y: i / 100,
+      breakevenChange63: 0.63,
+    };
+    const { date, ...row } = out[i]!;
+    expect(date).toBe(data.dates[i]);
+    expect(Object.keys(row).sort()).toEqual(Object.keys(expected).sort());
+    for (const [field, value] of Object.entries(expected))
+      expect(row[field as keyof typeof row], field).toBeCloseTo(value!, 12);
+  }
+});
 it("preserves every earlier row after appending data across Markov refits", () => {
   const full = sample(700);
   full.spy.prices[602] = 1;
@@ -122,6 +163,19 @@ it("distinguishes volatility states without learning from the observation being 
   expect(probs[513]).toBeLessThan(0.1);
   expect(probs[514]).toBeGreaterThan(0.9);
   expect(filteredHighVolatility(Array(505).fill(0))[504]).toBeNull();
+});
+it("refits the volatility states every 63 returns on the latest 504", () => {
+  const returns = Array.from({ length: 640 }, (_, i) => Math.sin(i * i) * (i % 97 < 40 ? 0.005 : 0.03));
+  const from = (start: number) => filteredHighVolatility(returns.slice(start)).slice(504);
+  const all = from(0);
+  expect(all.slice(63)).toEqual(from(63)); // a refit starts afresh, so dropping older returns changes nothing
+  expect(all[21]).not.toBeCloseTo(from(21)[0]!, 6); // no refit in between
+});
+it("reports the higher-variance state when fitting swaps the two", () => {
+  // Alternating calm and busy days make the state that starts out high end up low.
+  const training = Array.from({ length: 504 }, (_, i) => Math.sin(i * 1.37) * (i % 2 ? 0.04 : 0.005));
+  const after = (r: number) => filteredHighVolatility([...training, r])[504]!;
+  expect(after(0.2)).toBeGreaterThan(after(0.001) + 0.01);
 });
 it("rejects misaligned dates and undefined price history", () => {
   const input = sample(3);

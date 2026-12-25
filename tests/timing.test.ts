@@ -33,6 +33,19 @@ describe("return end dates", () => {
     expect(history[20]!.volatile.signals.vol21).toBeUndefined();
   });
 
+  // Arrays are cut from the end, so a short `dates` would show every day later prices.
+  it.each([
+    ["dates", (d: ReturnType<typeof market>) => { d.dates = d.dates.slice(0, -5); }],
+    ["a return per price", (d) => { d.gld = { ...d.gld, returns: d.gld.prices }; }],
+    ["m2", (d) => { d.m2.values = d.m2.values.slice(1); }],
+    ["opens", (d) => { d.qqq = { ...d.qqq, opens: undefined as unknown as number[] }; }],
+  ] as Array<[string, (d: ReturnType<typeof market>) => void]>)("rejects arrays that do not line up: %s", (name, misalign) => {
+    const data = market(90);
+    misalign(data);
+    expect(() => classifyRegimeSeries(data)).toThrow(RangeError);
+    if (name !== "dates") expect(() => detectAllRegimes(data)).toThrow(RangeError);
+  });
+
   it("the series waits for the confirmation days, the snapshot does not", () => {
     // The shock lands on day 85. Entering volatile takes 2 days.
     const history = classifyRegimeSeries(market(95));

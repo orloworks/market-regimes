@@ -34,7 +34,7 @@ interface FetchOptions {
  * get NaN-filled for dates before their inception. A range that ends before one
  * of them started rejects.
  *
- * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
+ * Rejects if any ticker download fails or stops before the last date SPY and TLT share, or if M2 fails and `fetchM2` is not false:
  * a missing series would still produce normal-looking but wrong labels.
  *
  * @example

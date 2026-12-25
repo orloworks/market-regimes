@@ -5,9 +5,9 @@ const TICKERS = ["SPY", "QQQ", "TLT", "VT", "TIP", "GLD", "DBC"];
 const DAY = 86_400;
 const FIRST = Date.UTC(2024, 0, 2) / 1000;
 
-function yahoo(from = 0, days = 5, first = FIRST) {
+function yahoo(from = 0, days = 5, first = FIRST, missing: number[] = []) {
   const index = Array.from({ length: days - from }, (_, i) => i + from);
-  const close = index.map((i) => 100 + i);
+  const close = index.map((i) => missing.includes(i) ? null : 100 + i);
   return Response.json({
     chart: {
       error: null,
@@ -88,6 +88,18 @@ describe("fetchBenchmarkData", () => {
     });
     expect(m2!.values[0]).toBe(month);
     expect(m2!.yoyGrowth[0]).toBe(12 / (month - 12));
+  });
+
+  it.each(TICKERS.filter((t) => t !== "SPY" && t !== "TLT"))("rejects, naming the ticker, when %s stops early", async (ticker) => {
+    stub({ [ticker]: () => yahoo(0, 4) });
+    await expect(load()).rejects.toThrow(`${ticker} stop at 2024-01-05, before the last shared date 2024-01-06`);
+    stub({ [ticker]: () => yahoo(0, 5, FIRST, [4]) }); // the last day is there without a price
+    await expect(load()).rejects.toThrow(`${ticker} stop at 2024-01-05`);
+  });
+
+  it("carries a price over a missing day in the middle", async () => {
+    stub({ TIP: () => yahoo(0, 5, FIRST, [2]) });
+    expect((await load()).tip.prices).toEqual([100, 101, 101, 103, 104]);
   });
 
   it("keeps leading NaN for a ticker that starts inside the range", async () => {

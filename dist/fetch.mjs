@@ -106,6 +106,13 @@ async function fetchBenchmarkData(options = {}) {
   if (commonDates.length === 0) {
     throw new Error("No common trading dates between SPY and TLT \u2014 check date range or network");
   }
+  const lastDate = commonDates[commonDates.length - 1];
+  for (const ticker of TICKERS) {
+    const { dates } = tickerData[ticker];
+    const last = dates[dates.length - 1];
+    if (last < lastDate)
+      throw new Error(`Yahoo Finance prices for ${ticker} stop at ${last}, before the last shared date ${lastDate}`);
+  }
   const buildSeries = (ticker) => {
     const td = tickerData[ticker];
     const dateIdx = new Map(td.dates.map((d, i) => [d, i]));

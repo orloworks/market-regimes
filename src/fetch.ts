@@ -6,7 +6,7 @@
  *
  * Usage:
  *   import { fetchBenchmarkData } from "market-regimes/fetch";
- *   const data = await fetchBenchmarkData({ lookbackDays: 504 });
+ *   const data = await fetchBenchmarkData({ lookbackDays: 1150 });
  *   const regimes = detectAllRegimes(data);
  */
 
@@ -24,13 +24,13 @@ interface YahooChartResult {
 
 interface YahooResponse {
   chart: {
-    result: YahooChartResult[];
+    result: YahooChartResult[] | null;
     error: unknown;
   };
 }
 
 interface FetchOptions {
-  /** Number of calendar days to look back from today. Default: 756 (~3 years / ~504 trading days). */
+  /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) to rank against 504 complete readings. */
   lookbackDays?: number;
   /** Start date override (ISO string, e.g. "2020-01-01"). Takes precedence over lookbackDays. */
   startDate?: string;
@@ -40,7 +40,7 @@ interface FetchOptions {
   rateLimitMs?: number;
   /** FRED API key for M2 money supply data. If omitted, falls back to FRED CSV endpoint (no auth). */
   fredApiKey?: string;
-  /** Set to false to skip M2 fetch entirely. Default: true. */
+  /** Default true. Dated by publication, but later revisions are included, so unsuitable for historical forecasts. */
   fetchM2?: boolean;
 }
 
@@ -63,16 +63,28 @@ interface FredResponse {
 }
 
 interface M2Series {
-  /** Monthly M2 values, carried forward to each trading date */
+  /** Latest monthly M2 value published by each trading date */
   values: number[];
   /** Year-over-year growth rate at each trading date */
   yoyGrowth: number[];
 }
 
+/**
+ * FRED dates a month's M2 on its 1st but publishes it late in the next month,
+ * so a month counts as known from the 1st of the month two later.
+ */
+const M2_LAG_MONTHS = 2;
+
+/** Extra months requested so that a month FRED marks as missing leaves an earlier one to use. */
+const M2_SPARE_MONTHS = 3;
+
+/** First day of the month `n` months before an ISO date, in any timezone. */
+function monthsBefore(date: string, n: number): string {
+  return new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 10);
+}
+
 async function fetchFredM2(startDate: string, endDate: string, apiKey?: string): Promise<Map<string, number>> {
-  const lookbackStart = new Date(startDate);
-  lookbackStart.setMonth(lookbackStart.getMonth() - 14);
-  const fredStart = lookbackStart.toISOString().slice(0, 10);
+  const fredStart = monthsBefore(startDate, M2_LAG_MONTHS + 12 + M2_SPARE_MONTHS);
 
   if (apiKey) {
     // Authenticated FRED API
@@ -103,47 +115,22 @@ async function fetchFredM2(startDate: string, endDate: string, apiKey?: string):
 }
 
 function buildM2DailySeries(monthlyM2: Map<string, number>, tradingDates: string[]): M2Series {
-  // Sort monthly dates for carry-forward
-  const monthlyDates = [...monthlyM2.keys()].sort();
-  if (monthlyDates.length < 13) {
-    return {
-      values: Array(tradingDates.length).fill(NaN),
-      yoyGrowth: Array(tradingDates.length).fill(NaN),
-    };
-  }
-
+  // Only months that can be compared with exactly 12 months earlier.
+  const usable = [...monthlyM2.keys()]
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && monthlyM2.has(monthsBefore(d, 12))).sort();
   const values: number[] = [];
   const yoyGrowth: number[] = [];
 
   for (const date of tradingDates) {
-    // Find most recent M2 observation on or before this date
-    let currentM2 = NaN;
-    let priorYearM2 = NaN;
-
-    for (let i = monthlyDates.length - 1; i >= 0; i--) {
-      if (monthlyDates[i]! <= date) {
-        currentM2 = monthlyM2.get(monthlyDates[i]!)!;
-        // Find the observation ~12 months prior
-        const targetMonth = new Date(monthlyDates[i]!);
-        targetMonth.setMonth(targetMonth.getMonth() - 12);
-        const targetStr = targetMonth.toISOString().slice(0, 10);
-        // Find closest month to 12 months ago
-        for (let j = i; j >= 0; j--) {
-          if (monthlyDates[j]! <= targetStr) {
-            priorYearM2 = monthlyM2.get(monthlyDates[j]!)!;
-            break;
-          }
-        }
-        break;
-      }
-    }
-
-    values.push(currentM2);
-    if (!isNaN(currentM2) && !isNaN(priorYearM2) && priorYearM2 > 0) {
-      yoyGrowth.push((currentM2 - priorYearM2) / priorYearM2);
-    } else {
-      yoyGrowth.push(NaN);
-    }
+    const latest = monthsBefore(date, M2_LAG_MONTHS);
+    const month = usable.filter((d) => d <= latest).pop();
+    const value = month ? monthlyM2.get(month)! : NaN;
+    const prior = month ? monthlyM2.get(monthsBefore(month, 12))! : NaN;
+    const growth = (value - prior) / prior;
+    // Also catches an HTML page served with status 200 by the CSV endpoint.
+    if (!Number.isFinite(growth)) throw new Error(`FRED returned no usable M2 growth for ${date}`);
+    values.push(value);
+    yoyGrowth.push(growth);
   }
 
   return { values, yoyGrowth };
@@ -166,7 +153,8 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
     throw new Error(`Yahoo Finance error for ${ticker}: ${JSON.stringify(data.chart.error)}`);
   }
 
-  const result = data.chart.result[0]!;
+  const result = data.chart.result?.[0];
+  if (!result?.timestamp) throw new Error(`Yahoo Finance returned no prices for ${ticker}`);
   const timestamps = result.timestamp;
   const quote = result.indicators.quote[0]!;
   const adjClose = result.indicators.adjclose?.[0]?.adjclose ?? quote.close;
@@ -183,8 +171,12 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
     const d = new Date(timestamps[i]! * 1000);
     dates.push(d.toISOString().slice(0, 10));
     prices.push(price);
-    opens.push(open ?? price);
+    // Apply the same adjustment factor as the close. A missing quote is not a gap.
+    const close = quote.close[i];
+    opens.push(open != null && open > 0 && close != null && close > 0
+      ? open * (price / close) : NaN);
   }
+  if (prices.length === 0) throw new Error(`Yahoo Finance returned no prices for ${ticker}`);
 
   const returns: number[] = [];
   for (let i = 1; i < prices.length; i++) {
@@ -199,14 +191,18 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
  *
  * Downloads daily adjusted close prices, aligns to common trading dates,
  * and computes returns. Tickers with shorter histories (VT, TIP, GLD, DBC)
- * get NaN-filled for dates before their inception.
+ * get NaN-filled for dates before their inception. A range that ends before one
+ * of them started rejects.
+ *
+ * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
+ * a missing series would still produce normal-looking but wrong labels.
  *
  * @example
  * ```typescript
  * import { fetchBenchmarkData } from "market-regimes/fetch";
  * import { detectAllRegimes } from "market-regimes";
  *
- * const data = await fetchBenchmarkData({ lookbackDays: 756 });
+ * const data = await fetchBenchmarkData({ lookbackDays: 1150 });
  * const regimes = detectAllRegimes(data);
  * ```
  */
@@ -228,12 +224,7 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   // Fetch all tickers
   const tickerData: Record<string, TickerSeries> = {};
   for (const ticker of TICKERS) {
-    try {
-      tickerData[ticker] = await fetchTicker(ticker, period1, period2);
-    } catch {
-      // Tickers with shorter histories may fail for early start dates
-      tickerData[ticker] = { dates: [], prices: [], opens: [], returns: [] };
-    }
+    tickerData[ticker] = await fetchTicker(ticker, period1, period2);
     if (rateLimitMs > 0) {
       await new Promise((r) => setTimeout(r, rateLimitMs));
     }
@@ -251,14 +242,6 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   // Build aligned series per ticker
   const buildSeries = (ticker: string): { prices: number[]; opens: number[]; returns: number[] } => {
     const td = tickerData[ticker]!;
-    if (td.dates.length === 0) {
-      return {
-        prices: Array(commonDates.length).fill(NaN) as number[],
-        opens: Array(commonDates.length).fill(NaN) as number[],
-        returns: Array(commonDates.length).fill(NaN) as number[],
-      };
-    }
-
     const dateIdx = new Map(td.dates.map((d, i) => [d, i]));
     const prices: number[] = [];
     const opens: number[] = [];
@@ -291,13 +274,8 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   // Fetch M2 money supply from FRED (uses CSV fallback if no API key)
   let m2: { values: number[]; yoyGrowth: number[] } | undefined;
   if (shouldFetchM2) {
-    try {
-      const monthlyM2 = await fetchFredM2(startDate, endDate, fredApiKey);
-      m2 = buildM2DailySeries(monthlyM2, commonDates);
-    } catch {
-      // FRED unavailable — QE detector falls back to bond-only weighting
-      m2 = undefined;
-    }
+    const monthlyM2 = await fetchFredM2(startDate, endDate, fredApiKey);
+    m2 = buildM2DailySeries(monthlyM2, commonDates);
   }
 
   return {

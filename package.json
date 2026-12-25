@@ -1,7 +1,7 @@
 {
   "name": "market-regimes",
   "version": "0.1.0",
-  "description": "Academic-grounded market regime detection for quantitative finance",
+  "description": "Daily market measurements, rule-based regime flags and walk-forward research tools",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -28,7 +28,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "prepare": "tsup"
+    "prepare": "tsup",
+    "research:papers": "npm run build && python3 research/papers.py",
+    "research:strategies": "npm run build && python3 research/evaluate.py",
+    "research:test": "python3 -m unittest discover -s research"
   },
   "dependencies": {
     "nanuquant-ts": "^1.0.0"

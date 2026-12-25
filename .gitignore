@@ -3,3 +3,10 @@ node_modules/
 
 # Large test data — regenerate via fetchBenchmarkData()
 tests/testdata/benchmark-data-full.json
+
+# Reproducible research inputs and local outputs (may contain private strategy results)
+research/.cache/
+research/output/
+__pycache__/
+
+.venv/

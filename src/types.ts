@@ -8,6 +8,17 @@ export interface RegimeResult {
   signals: Record<string, number>;
 }
 
+/** One detector's reading for one day, before it is graded against earlier days. */
+export interface RawReading {
+  /** Whether the activation gate is open. A closed gate grades "off" whatever the score. */
+  active: boolean;
+  score: number;
+  signals: Record<string, number>;
+  /** Grade "severe" whatever the score or gate. Only the crisis detector sets it. */
+  override?: boolean;
+}
+
+/** N prices, N consistently adjusted opens and N−1 simple returns in chronological order. */
 export interface BenchmarkData {
   spy: { prices: number[]; opens: number[]; returns: number[] };
   qqq: { prices: number[]; opens: number[]; returns: number[] };
@@ -16,7 +27,7 @@ export interface BenchmarkData {
   tip: { prices: number[]; returns: number[] };
   gld: { prices: number[]; returns: number[] };
   dbc: { prices: number[]; returns: number[] };
-  /** M2 money supply from FRED (M2SL). Monthly, carried forward to daily. */
+  /** M2 money supply from FRED (M2SL). Each day holds the latest month published by then. */
   m2?: { values: number[]; yoyGrowth: number[] };
 }
 
@@ -27,7 +38,7 @@ export interface BenchmarkDataWithDates extends BenchmarkData {
 export const REGIME_TYPES: RegimeType[] = ["volatile", "trendDrawdown", "choppy", "inflationary", "qe", "crisis", "newsDriven"];
 
 /** Current detector logic version — bump when detector logic changes */
-export const REGIME_DETECTOR_VERSION = 7;
+export const REGIME_DETECTOR_VERSION = 8;
 
 export const CONFIRMATION_RULES: Record<RegimeType, { activateDays: number; deactivateDays: number }> = {
   volatile: { activateDays: 2, deactivateDays: 7 },

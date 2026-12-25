@@ -1,4 +1,4 @@
-import { B as BenchmarkDataWithDates } from './types-DP7qz9Ic.js';
+import { B as BenchmarkDataWithDates } from './types-CLWOXwD1.js';
 
 /**
  * Fetch benchmark data from Yahoo Finance.
@@ -8,12 +8,12 @@ import { B as BenchmarkDataWithDates } from './types-DP7qz9Ic.js';
  *
  * Usage:
  *   import { fetchBenchmarkData } from "market-regimes/fetch";
- *   const data = await fetchBenchmarkData({ lookbackDays: 504 });
+ *   const data = await fetchBenchmarkData({ lookbackDays: 1150 });
  *   const regimes = detectAllRegimes(data);
  */
 
 interface FetchOptions {
-    /** Number of calendar days to look back from today. Default: 756 (~3 years / ~504 trading days). */
+    /** Calendar days to look back from today. Default: 756 (about 520 closes). detectAllRegimes needs about 1150 (757 closes) to rank against 504 complete readings. */
     lookbackDays?: number;
     /** Start date override (ISO string, e.g. "2020-01-01"). Takes precedence over lookbackDays. */
     startDate?: string;
@@ -23,7 +23,7 @@ interface FetchOptions {
     rateLimitMs?: number;
     /** FRED API key for M2 money supply data. If omitted, falls back to FRED CSV endpoint (no auth). */
     fredApiKey?: string;
-    /** Set to false to skip M2 fetch entirely. Default: true. */
+    /** Default true. Dated by publication, but later revisions are included, so unsuitable for historical forecasts. */
     fetchM2?: boolean;
 }
 /**
@@ -31,14 +31,18 @@ interface FetchOptions {
  *
  * Downloads daily adjusted close prices, aligns to common trading dates,
  * and computes returns. Tickers with shorter histories (VT, TIP, GLD, DBC)
- * get NaN-filled for dates before their inception.
+ * get NaN-filled for dates before their inception. A range that ends before one
+ * of them started rejects.
+ *
+ * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
+ * a missing series would still produce normal-looking but wrong labels.
  *
  * @example
  * ```typescript
  * import { fetchBenchmarkData } from "market-regimes/fetch";
  * import { detectAllRegimes } from "market-regimes";
  *
- * const data = await fetchBenchmarkData({ lookbackDays: 756 });
+ * const data = await fetchBenchmarkData({ lookbackDays: 1150 });
  * const regimes = detectAllRegimes(data);
  * ```
  */

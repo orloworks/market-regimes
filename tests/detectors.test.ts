@@ -12,7 +12,7 @@ import type { BenchmarkData } from "../src/types";
 
 function makeFlatData(days: number, price = 100): BenchmarkData {
   const prices = Array.from({ length: days }, () => price);
-  const returns = Array.from({ length: days }, () => 0);
+  const returns = Array.from({ length: days - 1 }, () => 0);
   return {
     spy: { prices, opens: prices, returns },
     qqq: { prices, opens: prices, returns },
@@ -57,9 +57,9 @@ function makeCrisisData(days: number): BenchmarkData {
     qqq: { prices: spyPrices, opens: spyPrices, returns: spyReturns },
     tlt: { prices: tltPrices, opens: tltPrices, returns: tltReturns },
     vt: { prices: vtPrices, returns: vtReturns },
-    tip: { prices: Array(days).fill(100), returns: Array(days).fill(0) },
-    gld: { prices: Array(days).fill(100), returns: Array(days).fill(0) },
-    dbc: { prices: Array(days).fill(100), returns: Array(days).fill(0) },
+    tip: { prices: Array(days).fill(100), returns: Array(days - 1).fill(0) },
+    gld: { prices: Array(days).fill(100), returns: Array(days - 1).fill(0) },
+    dbc: { prices: Array(days).fill(100), returns: Array(days - 1).fill(0) },
   };
 }
 
@@ -96,10 +96,10 @@ describe("detectVolatile", () => {
     const prices: number[] = [100];
     for (let i = 1; i < 300; i++) {
       if (i < 250) {
-        prices.push(prices[i - 1]! * (1 + (Math.random() - 0.5) * 0.002));
+        prices.push(prices[i - 1]! * (1 + (i % 2 === 0 ? 0.5 : -0.5) * 0.002));
       } else {
         // Extreme vol in last 50 days
-        prices.push(prices[i - 1]! * (1 + (Math.random() - 0.5) * 0.08));
+        prices.push(prices[i - 1]! * (1 + (i % 2 === 0 ? 0.5 : -0.5) * 0.08));
       }
     }
     const returns = prices.slice(1).map((p, i) => (p - prices[i]!) / prices[i]!);
@@ -148,10 +148,10 @@ describe("detectInflationary", () => {
     const gldPrices = Array.from({ length: days }, (_, i) => 100 * (1 + 0.20 * (i / days)));
     const dbcPrices = Array.from({ length: days }, (_, i) => 100 * (1 + 0.18 * (i / days)));
     const data: BenchmarkData = {
-      spy: { prices: Array(days).fill(100), opens: Array(days).fill(100), returns: Array(days).fill(0) },
-      qqq: { prices: Array(days).fill(100), opens: Array(days).fill(100), returns: Array(days).fill(0) },
+      spy: { prices: Array(days).fill(100), opens: Array(days).fill(100), returns: Array(days - 1).fill(0) },
+      qqq: { prices: Array(days).fill(100), opens: Array(days).fill(100), returns: Array(days - 1).fill(0) },
       tlt: { prices: tltPrices, opens: tltPrices, returns: tltPrices.slice(1).map((p, i) => (p - tltPrices[i]!) / tltPrices[i]!) },
-      vt: { prices: Array(days).fill(100), returns: Array(days).fill(0) },
+      vt: { prices: Array(days).fill(100), returns: Array(days - 1).fill(0) },
       tip: { prices: tipPrices, returns: tipPrices.slice(1).map((p, i) => (p - tipPrices[i]!) / tipPrices[i]!) },
       gld: { prices: gldPrices, returns: gldPrices.slice(1).map((p, i) => (p - gldPrices[i]!) / gldPrices[i]!) },
       dbc: { prices: dbcPrices, returns: dbcPrices.slice(1).map((p, i) => (p - dbcPrices[i]!) / dbcPrices[i]!) },

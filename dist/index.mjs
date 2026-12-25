@@ -1,13 +1,13 @@
 // src/types.ts
 var REGIME_TYPES = ["volatile", "trendDrawdown", "choppy", "inflationary", "qe", "crisis", "newsDriven"];
-var REGIME_DETECTOR_VERSION = 6;
+var REGIME_DETECTOR_VERSION = 8;
 var CONFIRMATION_RULES = {
   volatile: { activateDays: 2, deactivateDays: 7 },
   trendDrawdown: { activateDays: 3, deactivateDays: 10 },
   choppy: { activateDays: 3, deactivateDays: 5 },
   inflationary: { activateDays: 5, deactivateDays: 10 },
   qe: { activateDays: 7, deactivateDays: 10 },
-  crisis: { activateDays: 1, deactivateDays: 3 },
+  crisis: { activateDays: 1, deactivateDays: 10 },
   newsDriven: { activateDays: 3, deactivateDays: 5 }
 };
 
@@ -115,8 +115,7 @@ function truncateData(data, daysBack) {
     tip: { prices: s(data.tip.prices), returns: s(data.tip.returns) },
     gld: { prices: s(data.gld.prices), returns: s(data.gld.returns) },
     dbc: { prices: s(data.dbc.prices), returns: s(data.dbc.returns) },
-    ...data.m2 ? { m2: data.m2 } : {}
-    // M2 is monthly; don't truncate daily
+    ...data.m2 ? { m2: { values: s(data.m2.values), yoyGrowth: s(data.m2.yoyGrowth) } } : {}
   };
 }
 function detectCrisis(data) {
@@ -185,9 +184,18 @@ function detectCrisis(data) {
   if (spyDrawdown < -0.15 && spyTltCorr21 > 0.3) {
     signals._crisisOverride = 1;
   }
+  if (spyDrawdown < -0.3) {
+    signals._crisisOverride = 1;
+  }
+  const recentPrices5d = spyPrices.slice(-6);
+  const velocity5d = recentPrices5d.length >= 6 ? (recentPrices5d[recentPrices5d.length - 1] - recentPrices5d[0]) / recentPrices5d[0] : 0;
+  const hasVelocity = velocity5d < -0.05;
+  signals.velocity5d = velocity5d;
   const hasDrawdown = spyDrawdown < -0.15;
+  const hasModerateDrawdown = spyDrawdown < -0.08;
   const hasConcentratedSelling = tailScore >= 0.75;
-  const gateActive = hasDrawdown && hasConcentratedSelling;
+  const hasIntenseConcentratedSelling = tailScore >= 1;
+  const gateActive = hasDrawdown && hasConcentratedSelling || hasVelocity && hasIntenseConcentratedSelling && hasModerateDrawdown;
   signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
@@ -302,6 +310,8 @@ function detectChoppy(data) {
   const recent63Returns = spyReturns.slice(-63);
   const avgStreak = averageStreakLength(recent63Returns);
   const streakScore = 1 - Math.min((avgStreak - 1) / 3, 1);
+  const spyVol21 = std(spyReturns.slice(-21), 1) * Math.sqrt(252);
+  const netReturn63 = comp(recent63Returns);
   const chopScore = smaFlatness * 0.15 + crossScore * 0.15 + meanRevScore * 0.35 + streakScore * 0.35;
   const signals = {
     smaFlatness,
@@ -311,10 +321,14 @@ function detectChoppy(data) {
     meanRevScore,
     avgStreak,
     streakScore,
+    spyVol21,
+    netReturn63,
     chopScore
   };
   if (Object.values(signals).some((v) => isNaN(v))) return OFF;
-  const gateActive = vrMin < 0.85 && crossCount >= 2;
+  const isVolatile = spyVol21 >= 0.3;
+  const isDirectional = Math.abs(netReturn63) > 0.08;
+  const gateActive = vrMin < 0.85 && crossCount >= 2 && !isVolatile && !isDirectional;
   signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
@@ -343,9 +357,9 @@ function detectInflationary(data) {
   const tipTltRatio63 = tipTltLast / tipTlt63Ago - 1;
   const tipTltScore = clamp(tipTltRatio63 / 0.05, 0, 1);
   const dbcReturns = dailyReturns(dbcPrices);
-  const dbcRecent63 = dbcReturns.slice(-63);
-  const dbcReturn63 = comp(dbcRecent63);
-  const dbcScore = clamp(dbcReturn63 / 0.1, 0, 1);
+  const dbcHasValidData = dbcPrices.slice(-64).every((p) => p > 0 && !isNaN(p));
+  const dbcReturn63 = dbcHasValidData ? comp(dbcReturns.slice(-63)) : NaN;
+  const dbcScore = dbcHasValidData && !isNaN(dbcReturn63) ? clamp(dbcReturn63 / 0.1, 0, 1) : 0;
   const gldReturns = dailyReturns(gldPrices);
   const gldRecent63 = gldReturns.slice(-63);
   const gldReturn63 = comp(gldRecent63);
@@ -358,7 +372,7 @@ function detectInflationary(data) {
   const signals = {
     tipTltRatio63,
     tipTltScore,
-    dbcReturn63,
+    dbcReturn63: isNaN(dbcReturn63) ? 0 : dbcReturn63,
     dbcScore,
     gldReturn63,
     gldScore,
@@ -369,8 +383,10 @@ function detectInflationary(data) {
   if (Object.values(signals).some((v) => isNaN(v))) return OFF;
   const breakevensRising = tipTltRatio63 > 0.02;
   const bondsWeak = tltReturn63 < -0.02;
-  const realAssetConfirmation = dbcReturn63 > 0.03 || gldReturn63 > 0.04;
-  const gateActive = breakevensRising && bondsWeak && realAssetConfirmation;
+  const dbcStrong = dbcHasValidData && !isNaN(dbcReturn63) && dbcReturn63 > 0.03;
+  const gldStrong = gldReturn63 > 0.04;
+  const realAssetConfirmation = dbcStrong && gldStrong;
+  const gateActive = breakevensRising && (bondsWeak || realAssetConfirmation);
   signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
@@ -432,9 +448,10 @@ function detectQE(data) {
     qeScore
   };
   if (isNaN(qeScore)) return OFF;
-  const hasStrongMomentum = spyReturn63 > 0.05;
+  const hasStrongMomentum = spyReturn63 > 0.03;
+  const hasM2Expansion = Boolean(hasM2) && !isNaN(m2YoY) && m2YoY > 0.05;
   const hasEasyConditions = meltUpScore > 0.15 || decorrelation > 0.3;
-  const gateActive = hasStrongMomentum && spyAboveSma && hasEasyConditions;
+  const gateActive = (hasStrongMomentum || hasM2Expansion) && spyAboveSma && hasEasyConditions;
   signals._gateActive = gateActive ? 1 : 0;
   return {
     active: gateActive,
@@ -453,7 +470,8 @@ function detectNewsDriven(data) {
   const qqqReturns = data.qqq.returns;
   if (spyPrices.length < 42 || spyOpens.length < 42) return OFF;
   if (spyReturns.length < 42) return OFF;
-  const LARGE_GAP = 0.015;
+  const dailyVol = spyReturns.length >= 21 ? std(spyReturns.slice(-21), 1) : 7e-3;
+  const LARGE_GAP = Math.max(0.015, dailyVol * 1.5);
   const lookback = 21;
   const start = spyPrices.length - lookback;
   let spyLargeGaps = 0;
@@ -590,37 +608,38 @@ function shouldTransition(regimeType, currentSeverity, proposedSeverity, consecu
   return true;
 }
 function buildSlice(input, sliceEnd) {
+  const returnEnd = sliceEnd - 1;
   return {
     spy: {
       prices: input.spy.prices.slice(0, sliceEnd),
       opens: input.spy.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.spy.returns.slice(0, sliceEnd)
+      returns: input.spy.returns.slice(0, returnEnd)
     },
     qqq: {
       prices: input.qqq.prices.slice(0, sliceEnd),
       opens: input.qqq.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.qqq.returns.slice(0, sliceEnd)
+      returns: input.qqq.returns.slice(0, returnEnd)
     },
     tlt: {
       prices: input.tlt.prices.slice(0, sliceEnd),
       opens: input.tlt.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.tlt.returns.slice(0, sliceEnd)
+      returns: input.tlt.returns.slice(0, returnEnd)
     },
     vt: {
       prices: input.vt.prices.slice(0, sliceEnd),
-      returns: input.vt.returns.slice(0, sliceEnd)
+      returns: input.vt.returns.slice(0, returnEnd)
     },
     tip: {
       prices: input.tip.prices.slice(0, sliceEnd),
-      returns: input.tip.returns.slice(0, sliceEnd)
+      returns: input.tip.returns.slice(0, returnEnd)
     },
     gld: {
       prices: input.gld.prices.slice(0, sliceEnd),
-      returns: input.gld.returns.slice(0, sliceEnd)
+      returns: input.gld.returns.slice(0, returnEnd)
     },
     dbc: {
       prices: input.dbc.prices.slice(0, sliceEnd),
-      returns: input.dbc.returns.slice(0, sliceEnd)
+      returns: input.dbc.returns.slice(0, returnEnd)
     },
     ...input.m2 ? {
       m2: {
@@ -727,6 +746,224 @@ function segmentReturnsByRegime(regimeSeries, symphonyReturns) {
   }
   return result;
 }
+
+// src/markov.ts
+function predict(m, p) {
+  return p * m.p11 + (1 - p) * (1 - m.p00);
+}
+function update(m, prior, x) {
+  const logOdds = Math.log(prior / (1 - prior)) + 0.5 * (Math.log(m.v0 / m.v1) + x * x * (1 / m.v0 - 1 / m.v1));
+  return 1 / (1 + Math.exp(-logOdds));
+}
+function filter(m, sample) {
+  const post = [];
+  for (const x of sample) {
+    const prior = post.length ? predict(m, post[post.length - 1]) : 0.5;
+    post.push(update(m, prior, x));
+  }
+  return post;
+}
+function fit(sample) {
+  const n = sample.length;
+  const scale = sample.reduce((a, x) => a + x * x, 0) / n;
+  if (!(scale > 0)) return null;
+  let m = { v0: scale / 2, v1: scale * 2, p00: 0.95, p11: 0.95 };
+  const bound = (p) => Math.min(0.999, Math.max(1e-3, p));
+  for (let step = 0; step < 40; step++) {
+    const post = filter(m, sample);
+    let gamma = post[n - 1];
+    let w1 = 0, ss0 = 0, ss1 = 0, stay0 = 0, stay1 = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const sq = sample[i] ** 2;
+      ss0 += (1 - gamma) * sq;
+      ss1 += gamma * sq;
+      w1 += gamma;
+      if (i === 0) break;
+      const p = post[i - 1];
+      const prior = predict(m, p);
+      const both1 = gamma * p * m.p11 / prior;
+      const both0 = (1 - gamma) * (1 - p) * m.p00 / (1 - prior);
+      stay1 += both1;
+      stay0 += both0;
+      gamma = both1 + (1 - gamma) * p * (1 - m.p11) / (1 - prior);
+    }
+    const outgoing1 = w1 - post[n - 1];
+    const outgoing0 = n - 1 - outgoing1;
+    if (Math.min(outgoing0, outgoing1) < 1e-8) return null;
+    const next = {
+      v0: Math.max(scale * 1e-6, ss0 / (n - w1)),
+      v1: Math.max(scale * 1e-6, ss1 / w1),
+      p00: bound(stay0 / outgoing0),
+      p11: bound(stay1 / outgoing1)
+    };
+    const change = Math.max(
+      Math.abs(next.p00 - m.p00),
+      Math.abs(next.p11 - m.p11),
+      Math.abs(next.v0 - m.v0) / scale,
+      Math.abs(next.v1 - m.v1) / scale
+    );
+    m = next;
+    if (change < 1e-7) break;
+  }
+  return Math.abs(m.v1 - m.v0) < scale * 1e-6 ? null : m;
+}
+function filteredHighVolatility(returns) {
+  if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite log returns");
+  const out = Array(returns.length).fill(null);
+  let model = null;
+  let p = 0.5;
+  for (let i = 504; i < returns.length; i++) {
+    if ((i - 504) % 63 === 0) {
+      const training = returns.slice(i - 504, i);
+      model = fit(training);
+      if (model) p = filter(model, training)[503];
+    }
+    if (!model) continue;
+    p = update(model, predict(model, p), returns[i]);
+    out[i] = model.v1 > model.v0 ? p : 1 - p;
+  }
+  return out;
+}
+
+// src/measurements.ts
+function average(x) {
+  return x.reduce((a, b) => a + b, 0) / x.length;
+}
+function centered(x) {
+  const mean2 = average(x);
+  return x.map((v) => v - mean2);
+}
+function varianceRatio(returns, q) {
+  const n = returns.length;
+  if (!Number.isInteger(q) || q < 2 || q >= n) throw new RangeError("Require 2 <= q < sample size");
+  if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite returns");
+  const d = centered(returns);
+  const ss = d.reduce((a, v) => a + v * v, 0);
+  if (!ss || returns.every((v) => v === returns[0])) return null;
+  let window = 0, overlapping = 0;
+  for (let i = 0; i < n; i++) {
+    window += d[i];
+    if (i >= q) window -= d[i - q];
+    if (i >= q - 1) overlapping += window * window;
+  }
+  const m = q * (n - q + 1) * (1 - q / n);
+  const ratio = overlapping / m / (ss / (n - 1));
+  let variance2 = 0;
+  for (let j = 1; j < q; j++) {
+    let products = 0;
+    for (let i = j; i < n; i++) products += (d[i] * d[i - j]) ** 2;
+    variance2 += (2 * (1 - j / q)) ** 2 * products / (ss * ss);
+  }
+  return { ratio, robustZ: variance2 > 0 ? (ratio - 1) / Math.sqrt(variance2) : null };
+}
+function modifiedRescaledRange(returns, lag) {
+  const n = returns.length;
+  if (n < 2 || !Number.isInteger(lag) || lag < 0 || lag >= n)
+    throw new RangeError("Require n >= 2 and 0 <= lag < n");
+  if (!returns.every(Number.isFinite)) throw new RangeError("Expected finite returns");
+  if (returns.every((v) => v === returns[0])) return null;
+  const d = centered(returns);
+  let sum = 0, low = 0, high = 0;
+  for (const v of d) {
+    sum += v;
+    low = Math.min(sum, low);
+    high = Math.max(sum, high);
+  }
+  let scaled = 0;
+  for (let j = 0; j <= lag; j++) {
+    let cross = 0;
+    for (let i = j; i < n; i++) cross += d[i] * d[i - j];
+    scaled += j === 0 ? cross : 2 * (1 - j / (lag + 1)) * cross;
+  }
+  return scaled > 0 ? (high - low) / Math.sqrt(scaled) : null;
+}
+function financialTurbulence(x, y) {
+  return turbulenceComponents(x, y).turbulence;
+}
+function turbulenceComponents(x, y) {
+  if (x.length !== y.length || x.length < 4 || !x.every(Number.isFinite) || !y.every(Number.isFinite))
+    throw new RangeError("Expected two matching finite series with at least three prior observations");
+  const n = x.length - 1;
+  const mx = average(x.slice(0, n)), my = average(y.slice(0, n));
+  let a = 0, b = 0, c = 0;
+  for (let i = 0; i < n; i++) {
+    const u = x[i] - mx, v = y[i] - my;
+    a += u * u;
+    b += u * v;
+    c += v * v;
+  }
+  const det = a * c - b * b;
+  const dx = x[n] - mx, dy = y[n] - my;
+  const magnitudeSurprise = a > 0 && c > 0 ? (n - 1) * (dx * dx / a + dy * dy / c) / 2 : null;
+  const turbulence = det <= 1e-12 * a * c ? null : (n - 1) * (c * dx * dx - 2 * b * dx * dy + a * dy * dy) / det;
+  const correlationSurprise = turbulence !== null && magnitudeSurprise !== null && magnitudeSurprise > 0 ? turbulence / (2 * magnitudeSurprise) : null;
+  return { turbulence, magnitudeSurprise, correlationSurprise };
+}
+function impliedVolatilitySeries(levels) {
+  let run = 0;
+  return levels.map((x, i) => {
+    if (x !== null && (!Number.isFinite(x) || x <= 0))
+      throw new RangeError("Expected positive implied volatility");
+    run = x !== null && x > 34.22 ? run + 1 : 0;
+    const prior = levels.slice(Math.max(0, i - 504), i);
+    const ready = x !== null && prior.length === 504 && prior.every((v) => v !== null);
+    const rank = ready ? prior.filter((v) => v !== null && v < x).length / 504 : null;
+    return {
+      vix: x,
+      vixRank504: rank,
+      vixRecord504: rank === null ? null : Number(rank === 1),
+      vixRunAbove3422: x === null ? null : run
+    };
+  });
+}
+function logReturns(prices, length) {
+  if (prices.length !== length || !prices.every((v) => Number.isFinite(v) && v > 0))
+    throw new RangeError("Expected one positive close per date");
+  return prices.slice(1).map((p, i) => Math.log(p / prices[i]));
+}
+function measureRegimeSeries(input) {
+  const { dates, spy, tlt } = input;
+  if (!dates.every(
+    (d, i) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d && (!i || d > dates[i - 1])
+  ))
+    throw new RangeError("Expected unique increasing ISO dates");
+  const x = logReturns(spy.prices, dates.length);
+  const y = logReturns(tlt.prices, dates.length);
+  const filtered = filteredHighVolatility(x);
+  const implied = impliedVolatilitySeries(dates.map((d) => input.vix?.[d] ?? null));
+  return dates.map((date, i) => {
+    const r = x.slice(Math.max(i - 252, 0), i);
+    const vr = (q) => i >= 252 ? varianceRatio(r, q) : null;
+    const short = vr(2), week = vr(5), fortnight = vr(10);
+    const meanSquare = (w, down = false) => i < w ? null : average(r.slice(-w).map((v) => down && v > 0 ? 0 : v * v));
+    const price = spy.prices[i];
+    const ma = i >= 199 ? average(spy.prices.slice(i - 199, i + 1)) : null;
+    const be = input.breakeven10y?.[date] ?? null;
+    const prev = i >= 63 ? input.breakeven10y?.[dates[i - 63]] : void 0;
+    if (be !== null && !Number.isFinite(be)) throw new RangeError("Expected finite breakeven rate");
+    return {
+      date,
+      ...implied[i],
+      meanSquare1: meanSquare(1),
+      meanSquare5: meanSquare(5),
+      meanSquare22: meanSquare(22),
+      downsideMeanSquare22: meanSquare(22, true),
+      highVolProbability: filtered[i - 1] ?? null,
+      vr2: short?.ratio ?? null,
+      vr5: week?.ratio ?? null,
+      vr10: fortnight?.ratio ?? null,
+      vr2Z: short?.robustZ ?? null,
+      vr5Z: week?.robustZ ?? null,
+      vr10Z: fortnight?.robustZ ?? null,
+      modifiedRange: i >= 252 ? modifiedRescaledRange(r, 5) : null,
+      maGap200: ma === null ? null : price / ma - 1,
+      logReturn252: i >= 252 ? Math.log(price / spy.prices[i - 252]) : null,
+      ...i >= 253 ? turbulenceComponents(x.slice(i - 253, i), y.slice(i - 253, i)) : { turbulence: null, magnitudeSurprise: null, correlationSurprise: null },
+      breakeven10y: be,
+      breakevenChange63: be !== null && prev != null ? be - prev : null
+    };
+  });
+}
 export {
   CONFIRMATION_RULES,
   PERCENTILE_HISTORY_DAYS,
@@ -748,11 +985,18 @@ export {
   detectTrendDrawdown,
   detectVolatile,
   excessKurtosis,
+  filteredHighVolatility,
+  financialTurbulence,
+  impliedVolatilitySeries,
+  measureRegimeSeries,
+  modifiedRescaledRange,
   percentileRank,
   rollingKurtosis,
   segmentReturnsByRegime,
   severityFromPercentile,
   shouldTransition,
-  variance
+  turbulenceComponents,
+  variance,
+  varianceRatio
 };
 //# sourceMappingURL=index.mjs.map

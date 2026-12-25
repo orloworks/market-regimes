@@ -3,7 +3,7 @@
  *
  * Each detector takes BenchmarkData and returns RegimeResult.
  * All 7 detectors implemented (crisis, volatile, trendDrawdown, choppy,
- * inflationary, QE, newsDriven stub).
+ * inflationary, QE, newsDriven).
  *
  * Severity is percentile-based: each detector's raw composite score is
  * ranked against a trailing 504-day (2-year) history of that same score.
@@ -60,7 +60,7 @@ function truncateData(data: BenchmarkData, daysBack: number): BenchmarkData {
     tip: { prices: s(data.tip.prices), returns: s(data.tip.returns) },
     gld: { prices: s(data.gld.prices), returns: s(data.gld.returns) },
     dbc: { prices: s(data.dbc.prices), returns: s(data.dbc.returns) },
-    ...(data.m2 ? { m2: data.m2 } : {}), // M2 is monthly; don't truncate daily
+    ...(data.m2 ? { m2: { values: s(data.m2.values), yoyGrowth: s(data.m2.yoyGrowth) } } : {}),
   };
 }
 
@@ -99,7 +99,7 @@ export function detectCrisis(data: BenchmarkData): RegimeResult {
     }
   }
 
-  // 3. Correlation spike: equity-bond correlation going positive = crisis
+  // 3. A positive equity-bond correlation contributes to this heuristic.
   let corrCrisis = 0;
   let spyTltCorr21 = 0;
   if (spyReturns.length >= 21 && tltReturns.length >= 21) {
@@ -121,7 +121,7 @@ export function detectCrisis(data: BenchmarkData): RegimeResult {
   const extremeDays = recent21.filter((r) => r < -0.02).length;
   const tailScore = clamp(extremeDays / 4, 0, 1);
 
-  // Composite: spec weights (Pagan & Sossounov 2003, Ang & Chen 2002, Cont 2001)
+  // Project-specific composite and weights
   let crisisScore: number;
   if (vtHasData) {
     crisisScore =
@@ -239,7 +239,7 @@ export function detectTrendDrawdown(data: BenchmarkData): RegimeResult {
   const spyPrices = data.spy.prices;
   if (spyPrices.length < 50) return OFF;
 
-  // 1. Death cross: 50-day SMA below 200-day SMA (Brock, Lakonishok & LeBaron 1992)
+  // 1. Death cross: 50-day SMA below 200-day SMA
   // SMA200 may not be available for early data — treat as neutral if missing.
   const sma50 = SMA(spyPrices, 50);
   const sma200 = spyPrices.length >= 200 ? SMA(spyPrices, 200) : [];
@@ -252,7 +252,7 @@ export function detectTrendDrawdown(data: BenchmarkData): RegimeResult {
   const maCrossover = hasSma200 ? lastSma50 / lastSma200 : 1;
   const crossScore = hasSma200 ? clamp((1 - maCrossover) / 0.05, 0, 1) : 0;
 
-  // 2. Drawdown from trailing 252-day high (Pagan & Sossounov 2003)
+  // 2. Drawdown from trailing 252-day high
   const lookback = Math.min(spyPrices.length, 252);
   const recentPrices = spyPrices.slice(-lookback);
   const peak252 = Math.max(...recentPrices);
@@ -268,7 +268,7 @@ export function detectTrendDrawdown(data: BenchmarkData): RegimeResult {
   const drawdownDuration = recentPrices.length - 1 - peakIndex;
   const durationScore = clamp(drawdownDuration / 63, 0, 1);
 
-  // 4. Price below both SMAs: trend confirmation (Faber 2007)
+  // 4. Price below both SMAs: trend confirmation
   // If SMA200 not available, just check SMA50.
   const belowBoth = current < lastSma50 && (!hasSma200 || current < lastSma200) ? 1 : 0;
 
@@ -313,7 +313,7 @@ export function detectChoppy(data: BenchmarkData): RegimeResult {
 
   if (spyPrices.length < 63 || spyReturns.length < 63) return OFF;
 
-  // 1. SMA flatness (Lo & MacKinlay 1988)
+  // 1. SMA flatness
   const sma50 = SMA(spyPrices, 50);
   const sma50Recent = sma50.slice(-21).filter((v) => !isNaN(v));
   let smaFlatness = 0;
@@ -323,11 +323,11 @@ export function detectChoppy(data: BenchmarkData): RegimeResult {
     smaFlatness = 1 - Math.min(Math.abs(smaSlope) / 0.002, 1);
   }
 
-  // 2. Price-SMA oscillation: crossover count in last 42 trading days (Elder 1993)
+  // 2. Price-SMA oscillation: crossover count in last 42 trading days
   const crossCount = countCrossovers(spyPrices, sma50, 42);
   const crossScore = Math.min(crossCount / 8, 1);
 
-  // 3. Variance ratio test (Lo & MacKinlay 1988)
+  // 3. Heuristic variance ratios. See measurements.ts for the bias-adjusted estimator.
   let meanRevScore = 0;
   let vrMin = 1;
   if (spyReturns.length >= 63) {
@@ -348,7 +348,7 @@ export function detectChoppy(data: BenchmarkData): RegimeResult {
     }
   }
 
-  // 4. Win streak analysis: short streaks = choppy (Lo 1991)
+  // 4. Win streak heuristic
   const recent63Returns = spyReturns.slice(-63);
   const avgStreak = averageStreakLength(recent63Returns);
   const streakScore = 1 - Math.min((avgStreak - 1) / 3, 1);
@@ -361,7 +361,7 @@ export function detectChoppy(data: BenchmarkData): RegimeResult {
   // that moved >8% in one direction over 3 months is trending, not choppy.
   const netReturn63 = comp(recent63Returns);
 
-  // Composite — Lo & MacKinlay primary, Elder secondary
+  // Project-specific weights
   const chopScore =
     smaFlatness * 0.15 + crossScore * 0.15 + meanRevScore * 0.35 + streakScore * 0.35;
 
@@ -423,7 +423,7 @@ export function detectInflationary(data: BenchmarkData): RegimeResult {
   const tipTltRatio63 = tipTltLast / tipTlt63Ago - 1;
   const tipTltScore = clamp(tipTltRatio63 / 0.05, 0, 1);
 
-  // 2. Commodity momentum (Gorton & Rouwenhorst 2006)
+  // 2. Commodity momentum
   // Bug 9: guard against zeros in DBC data pre-2006 (ETF launched Feb 2006).
   // If any of the last 64 DBC prices are zero or NaN, skip DBC signal.
   const dbcReturns = dailyReturns(dbcPrices);
@@ -443,7 +443,7 @@ export function detectInflationary(data: BenchmarkData): RegimeResult {
   const tltReturn63 = comp(tltRecent63);
   const tltWeakScore = clamp(-tltReturn63 / 0.08, 0, 1);
 
-  // Composite (Gorton & Rouwenhorst 2006 weighting)
+  // Project-specific weights
   const inflationScore =
     tipTltScore * 0.35 + dbcScore * 0.25 + gldScore * 0.20 + tltWeakScore * 0.20;
 
@@ -461,7 +461,7 @@ export function detectInflationary(data: BenchmarkData): RegimeResult {
 
   if (Object.values(signals).some((v) => isNaN(v))) return OFF;
 
-  // Activation gate: breakeven inflation (TIP/TLT) must be clearly rising —
+  // Activation gate: the TIP/TLT relative-price proxy must be clearly rising —
   // this is required. At least ONE of {bonds weakening, commodity confirmation}
   // must also be present. Requiring all three was too strict and missed 2021 H2.
   //
@@ -469,7 +469,7 @@ export function detectInflationary(data: BenchmarkData): RegimeResult {
   //   In 2009, oil recovery pushed DBC without GLD — that was commodity rebound,
   //   not inflation. Requiring both prevents single-commodity false positives.
   //
-  // Bug 1: changed to 2-of-3 gate (breakevens always required, plus at least
+  // Bug 1: changed to 2-of-3 gate (TIP/TLT always required, plus at least
   //   one of bondsWeak or realAssetConfirmation) to catch 2021 H2 where bonds
   //   were weakening gradually (tltReturn63 < -0.01) but not sharply (-0.02).
   const breakevensRising = tipTltRatio63 > 0.02;
@@ -523,7 +523,7 @@ export function detectQE(data: BenchmarkData): RegimeResult {
   }
   const decorrelation = clamp(-spyTltCorr21, 0, 1);
 
-  // 4. Low volatility with uptrend: the "melt-up" signature (Ang & Timmermann 2012, Ilmanen 2003)
+  // 4. Low volatility with uptrend: the "melt-up" signature
   const vol21 = std(spyReturns.slice(-21), 1) * Math.sqrt(252);
   const sma50 = SMA(spyPrices, 50);
   const lastSma50 = sma50[sma50.length - 1]!;
@@ -596,10 +596,8 @@ export function detectQE(data: BenchmarkData): RegimeResult {
  * 2. Return outlier clustering (many days with |return| > 1.5%)
  * 3. Fat-tailed return distribution (excess kurtosis)
  *
- * Note: gap threshold must be high (≥1.5%) because Yahoo Finance's
- * adjusted close vs raw open creates baseline gaps of ~0.5-1% on most days.
+ * Open and previous close must be on the same adjustment basis.
  *
- * References: Barclay & Hendershott (2003), French & Roll (1986), Cont (2001)
  */
 export function detectNewsDriven(data: BenchmarkData): RegimeResult {
   const OFF: RegimeResult = { active: false, severity: "off", score: 0, signals: {} };
@@ -657,7 +655,7 @@ export function detectNewsDriven(data: BenchmarkData): RegimeResult {
   // 7+ outlier days in 21 = score of 1 (calm markets have 2-3)
   const outlierScore = clamp(avgOutliers / 7, 0, 1);
 
-  // 3. Excess kurtosis: fat tails indicate event-driven returns (Cont 2001)
+  // 3. Excess kurtosis: fat tails indicate event-driven returns
   const recent42 = spyReturns.slice(-42);
   let kurt = 0;
   if (recent42.length >= 20) {
@@ -743,11 +741,11 @@ export function detectAllRegimesRaw(
  * The raw composite score is preserved in `signals.rawScore`.
  *
  * Special cases:
- * - Trend drawdown has an activation gate (death cross + 5% drawdown).
+ * - Trend drawdown requires a drawdown of at least 10%.
  *   Percentile only determines severity when the gate is active.
  * - Crisis has an override: -15% drawdown + positive SPY-TLT correlation
  *   immediately triggers "severe" regardless of percentile.
- * - News-Driven is a stub (always off).
+ * - News-driven is a price-based proxy for gaps and extreme returns.
  */
 export function detectAllRegimes(
   data: BenchmarkData

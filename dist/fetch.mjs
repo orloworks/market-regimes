@@ -89,7 +89,8 @@ async function fetchTicker(ticker, period1, period2) {
     const d = new Date(timestamps[i] * 1e3);
     dates.push(d.toISOString().slice(0, 10));
     prices.push(price);
-    opens.push(open ?? price);
+    const close = quote.close[i];
+    opens.push(open != null && open > 0 && close != null && close > 0 ? open * (price / close) : NaN);
   }
   const returns = [];
   for (let i = 1; i < prices.length; i++) {
@@ -131,7 +132,7 @@ async function fetchBenchmarkData(options = {}) {
       return {
         prices: Array(commonDates.length).fill(NaN),
         opens: Array(commonDates.length).fill(NaN),
-        returns: Array(commonDates.length).fill(NaN)
+        returns: Array(commonDates.length - 1).fill(NaN)
       };
     }
     const dateIdx = new Map(td.dates.map((d, i) => [d, i]));

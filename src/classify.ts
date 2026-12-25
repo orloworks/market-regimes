@@ -38,37 +38,39 @@ export function shouldTransition(
  * Build a truncated BenchmarkData slice ending at `sliceEnd`.
  */
 function buildSlice(input: BenchmarkDataWithDates, sliceEnd: number): BenchmarkData {
+  // Return j spans prices j and j+1. N closes give N-1 completed returns.
+  const returnEnd = sliceEnd - 1;
   return {
     spy: {
       prices: input.spy.prices.slice(0, sliceEnd),
       opens: input.spy.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.spy.returns.slice(0, sliceEnd),
+      returns: input.spy.returns.slice(0, returnEnd),
     },
     qqq: {
       prices: input.qqq.prices.slice(0, sliceEnd),
       opens: input.qqq.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.qqq.returns.slice(0, sliceEnd),
+      returns: input.qqq.returns.slice(0, returnEnd),
     },
     tlt: {
       prices: input.tlt.prices.slice(0, sliceEnd),
       opens: input.tlt.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.tlt.returns.slice(0, sliceEnd),
+      returns: input.tlt.returns.slice(0, returnEnd),
     },
     vt: {
       prices: input.vt.prices.slice(0, sliceEnd),
-      returns: input.vt.returns.slice(0, sliceEnd),
+      returns: input.vt.returns.slice(0, returnEnd),
     },
     tip: {
       prices: input.tip.prices.slice(0, sliceEnd),
-      returns: input.tip.returns.slice(0, sliceEnd),
+      returns: input.tip.returns.slice(0, returnEnd),
     },
     gld: {
       prices: input.gld.prices.slice(0, sliceEnd),
-      returns: input.gld.returns.slice(0, sliceEnd),
+      returns: input.gld.returns.slice(0, returnEnd),
     },
     dbc: {
       prices: input.dbc.prices.slice(0, sliceEnd),
-      returns: input.dbc.returns.slice(0, sliceEnd),
+      returns: input.dbc.returns.slice(0, returnEnd),
     },
     ...(input.m2 ? {
       m2: {
@@ -207,6 +209,7 @@ export function classifyRegimeSeries(
   return results;
 }
 
+/** Positional attribution only. Callers must align the return interval with the intended signal date. */
 export function segmentReturnsByRegime(
   regimeSeries: Array<Record<RegimeType, RegimeResult>>,
   symphonyReturns: number[]

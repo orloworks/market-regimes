@@ -8,6 +8,7 @@ export interface RegimeResult {
   signals: Record<string, number>;
 }
 
+/** N prices, N consistently adjusted opens and N−1 simple returns in chronological order. */
 export interface BenchmarkData {
   spy: { prices: number[]; opens: number[]; returns: number[] };
   qqq: { prices: number[]; opens: number[]; returns: number[] };
@@ -27,7 +28,7 @@ export interface BenchmarkDataWithDates extends BenchmarkData {
 export const REGIME_TYPES: RegimeType[] = ["volatile", "trendDrawdown", "choppy", "inflationary", "qe", "crisis", "newsDriven"];
 
 /** Current detector logic version — bump when detector logic changes */
-export const REGIME_DETECTOR_VERSION = 7;
+export const REGIME_DETECTOR_VERSION = 8;
 
 export const CONFIRMATION_RULES: Record<RegimeType, { activateDays: number; deactivateDays: number }> = {
   volatile: { activateDays: 2, deactivateDays: 7 },

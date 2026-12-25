@@ -32,3 +32,8 @@ export {
   excessKurtosis,
   rollingKurtosis,
 } from "./helpers";
+
+// Point-in-time measurements, independent of heuristic flag thresholds.
+export { measureRegimeSeries, varianceRatio, modifiedRescaledRange, financialTurbulence, turbulenceComponents, impliedVolatilitySeries } from "./measurements";
+export type { MeasurementInput, RegimeMeasurements } from "./measurements";
+export { filteredHighVolatility } from "./markov";

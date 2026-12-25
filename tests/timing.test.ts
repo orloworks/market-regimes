@@ -1,0 +1,68 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  REGIME_TYPES, classifyRegimeSeries, dailyReturns, detectAllRegimes, detectAllRegimesRaw, detectVolatile, percentileRank,
+} from "../src";
+import { fetchBenchmarkData } from "../src/fetch";
+
+function market(n: number) {
+  const dates = Array.from({ length: n }, (_, i) =>
+    new Date(Date.UTC(2021, 0, i + 1)).toISOString().slice(0, 10),
+  );
+  const prices = dates.map((_, i) => 100 + Math.sin(i * 1.3) + i * 0.05 + (i === 85 ? 30 : 0));
+  const asset = { prices, returns: dailyReturns(prices), opens: prices };
+  return {
+    dates,
+    spy: asset,
+    qqq: asset,
+    tlt: asset,
+    vt: asset,
+    tip: asset,
+    gld: asset,
+    dbc: asset,
+    m2: { values: prices, yoyGrowth: prices.map((v) => v / 100 - 1) },
+  };
+}
+
+describe("return end dates", () => {
+  it("leaves every earlier flag, severity, score and component unchanged after a future shock", () => {
+    const prefix = market(85);
+    const history = classifyRegimeSeries(market(95));
+    expect(history[84]!.volatile.signals.vol21).toBeCloseTo(detectVolatile(prefix).signals.vol21!, 12);
+    expect(history.slice(0, 85)).toEqual(classifyRegimeSeries(prefix));
+    expect(history[20]!.volatile.active).toBe(false);
+    expect(history[20]!.volatile.signals.vol21).toBeUndefined();
+  });
+
+  it("snapshot: ranks today against what each past day scored on its own", () => {
+    const n = 230;
+    const today = detectAllRegimesRaw(market(n));
+    const past = Array.from({ length: n - 200 }, (_, k) => detectAllRegimesRaw(market(n - 1 - k)));
+    const snapshot = detectAllRegimes(market(n));
+    for (const rt of REGIME_TYPES) {
+      expect(snapshot[rt].score, rt).toBe(percentileRank(today[rt].score, past.map((day) => day[rt].score)));
+    }
+  });
+
+  it("keeps the opening price and adjusted close on the same scale", async () => {
+    const quote = { open: [98, 102, 104], close: [100, 104, 106] };
+    const result = {
+      timestamp: [1704153600, 1704240000, 1704326400],
+      indicators: {
+        quote: [quote],
+        adjclose: [{ adjclose: [50, 52, 53] }],
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => ({ chart: { result: [result] } }) })),
+    );
+    try {
+      const data = await fetchBenchmarkData({ fetchM2: false, rateLimitMs: 0 });
+      expect(data.spy.opens).toEqual([49, 51, 52]);
+      expect(data.spy.returns).toEqual(dailyReturns([50, 52, 53]));
+      expect(data.spy.opens[1]! / data.spy.prices[0]! - 1).toBeCloseTo(0.02);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

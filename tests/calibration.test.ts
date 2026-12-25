@@ -1,5 +1,5 @@
 /**
- * Calibration tests — verify activation rates fall within expected bands
+ * Calibration tests — check label consistency
  * and spot-check known market events.
  *
  * Requires testdata/benchmark-data-full.json (1500+ days of market data).
@@ -16,7 +16,7 @@ import { REGIME_TYPES } from "../src/types";
 const TESTDATA_PATH = path.join(__dirname, "testdata/benchmark-data-full.json");
 const hasTestData = fs.existsSync(TESTDATA_PATH);
 
-describe.skipIf(!hasTestData)("calibration: activation rates within target bands", () => {
+describe.skipIf(!hasTestData)("calibration: label consistency and known events", () => {
   let benchmarkData: BenchmarkDataWithDates;
   let regimeSeries: Array<Record<RegimeType, RegimeResult>>;
 
@@ -49,13 +49,14 @@ describe.skipIf(!hasTestData)("calibration: activation rates within target bands
   // causes threshold drift. Activation frequency is a RESULT of calibrating
   // against primary-source episode dates (NBER, CBOE VIX, BLS CPI, FOMC),
   // not an input. See tests/testdata/targets/*.json for the sourced windows.
-  it("logs activation rates (informational)", () => {
+  it("keeps severity and activation consistent and logs rates", () => {
     const rates: Record<string, string> = {};
     for (const rt of REGIME_TYPES) {
+      expect(regimeSeries.every(day => day[rt].active === (day[rt].severity !== "off"))).toBe(true);
+      expect(regimeSeries.every(day => Number.isFinite(day[rt].score) && day[rt].score >= 0 && day[rt].score <= 1)).toBe(true);
       rates[rt] = `${(activationRate(rt) * 100).toFixed(1)}%`;
     }
     console.info("Activation rates:", rates);
-    expect(true).toBe(true); // Always passes — rates are output only
   });
 
   // ── Known event spot-checks ──
@@ -76,7 +77,7 @@ describe.skipIf(!hasTestData)("calibration: activation rates within target bands
     expect(volCov, "Volatile should cover ≥60% of 2011 debt ceiling").toBeGreaterThanOrEqual(0.60);
   });
 
-  it("2015 China Devaluation: volatile and newsDriven should activate", () => {
+  it("2015 China Devaluation: volatile should activate", () => {
     const volCov = coverageDuring("volatile", "2015-08-18", "2015-09-30");
     expect(volCov, "Volatile should cover ≥60% of China deval").toBeGreaterThanOrEqual(0.60);
   });

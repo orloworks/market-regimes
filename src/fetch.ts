@@ -40,7 +40,7 @@ interface FetchOptions {
   rateLimitMs?: number;
   /** FRED API key for M2 money supply data. If omitted, falls back to FRED CSV endpoint (no auth). */
   fredApiKey?: string;
-  /** Set to false to skip M2 fetch entirely. Default: true. */
+  /** Default true. Latest-vintage observations are unsuitable for historical forecasts. */
   fetchM2?: boolean;
 }
 
@@ -183,7 +183,10 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
     const d = new Date(timestamps[i]! * 1000);
     dates.push(d.toISOString().slice(0, 10));
     prices.push(price);
-    opens.push(open ?? price);
+    // Apply the same adjustment factor as the close. A missing quote is not a gap.
+    const close = quote.close[i];
+    opens.push(open != null && open > 0 && close != null && close > 0
+      ? open * (price / close) : NaN);
   }
 
   const returns: number[] = [];
@@ -255,7 +258,7 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
       return {
         prices: Array(commonDates.length).fill(NaN) as number[],
         opens: Array(commonDates.length).fill(NaN) as number[],
-        returns: Array(commonDates.length).fill(NaN) as number[],
+        returns: Array(commonDates.length - 1).fill(NaN) as number[],
       };
     }
 

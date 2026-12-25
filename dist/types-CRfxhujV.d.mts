@@ -6,6 +6,7 @@ interface RegimeResult {
     score: number;
     signals: Record<string, number>;
 }
+/** N prices, N consistently adjusted opens and N−1 simple returns in chronological order. */
 interface BenchmarkData {
     spy: {
         prices: number[];
@@ -49,7 +50,7 @@ interface BenchmarkDataWithDates extends BenchmarkData {
 }
 declare const REGIME_TYPES: RegimeType[];
 /** Current detector logic version — bump when detector logic changes */
-declare const REGIME_DETECTOR_VERSION = 6;
+declare const REGIME_DETECTOR_VERSION = 8;
 declare const CONFIRMATION_RULES: Record<RegimeType, {
     activateDays: number;
     deactivateDays: number;

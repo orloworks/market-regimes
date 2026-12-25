@@ -29,10 +29,7 @@ async function fetchFredM2(startDate, endDate, apiKey) {
 function buildM2DailySeries(monthlyM2, tradingDates) {
   const monthlyDates = [...monthlyM2.keys()].sort();
   if (monthlyDates.length < 13) {
-    return {
-      values: Array(tradingDates.length).fill(NaN),
-      yoyGrowth: Array(tradingDates.length).fill(NaN)
-    };
+    throw new Error(`FRED returned ${monthlyDates.length} monthly M2 values; year-over-year growth needs 13`);
   }
   const values = [];
   const yoyGrowth = [];
@@ -75,7 +72,8 @@ async function fetchTicker(ticker, period1, period2) {
   if (data.chart.error) {
     throw new Error(`Yahoo Finance error for ${ticker}: ${JSON.stringify(data.chart.error)}`);
   }
-  const result = data.chart.result[0];
+  const result = data.chart.result?.[0];
+  if (!result?.timestamp) throw new Error(`Yahoo Finance returned no prices for ${ticker}`);
   const timestamps = result.timestamp;
   const quote = result.indicators.quote[0];
   const adjClose = result.indicators.adjclose?.[0]?.adjclose ?? quote.close;
@@ -92,6 +90,7 @@ async function fetchTicker(ticker, period1, period2) {
     const close = quote.close[i];
     opens.push(open != null && open > 0 && close != null && close > 0 ? open * (price / close) : NaN);
   }
+  if (prices.length === 0) throw new Error(`Yahoo Finance returned no prices for ${ticker}`);
   const returns = [];
   for (let i = 1; i < prices.length; i++) {
     returns.push((prices[i] - prices[i - 1]) / prices[i - 1]);
@@ -111,11 +110,7 @@ async function fetchBenchmarkData(options = {}) {
   const period2 = Math.floor(new Date(endDate).getTime() / 1e3);
   const tickerData = {};
   for (const ticker of TICKERS) {
-    try {
-      tickerData[ticker] = await fetchTicker(ticker, period1, period2);
-    } catch {
-      tickerData[ticker] = { dates: [], prices: [], opens: [], returns: [] };
-    }
+    tickerData[ticker] = await fetchTicker(ticker, period1, period2);
     if (rateLimitMs > 0) {
       await new Promise((r) => setTimeout(r, rateLimitMs));
     }
@@ -128,13 +123,6 @@ async function fetchBenchmarkData(options = {}) {
   }
   const buildSeries = (ticker) => {
     const td = tickerData[ticker];
-    if (td.dates.length === 0) {
-      return {
-        prices: Array(commonDates.length).fill(NaN),
-        opens: Array(commonDates.length).fill(NaN),
-        returns: Array(commonDates.length - 1).fill(NaN)
-      };
-    }
     const dateIdx = new Map(td.dates.map((d, i) => [d, i]));
     const prices = [];
     const opens = [];
@@ -161,12 +149,8 @@ async function fetchBenchmarkData(options = {}) {
   };
   let m2;
   if (shouldFetchM2) {
-    try {
-      const monthlyM2 = await fetchFredM2(startDate, endDate, fredApiKey);
-      m2 = buildM2DailySeries(monthlyM2, commonDates);
-    } catch {
-      m2 = void 0;
-    }
+    const monthlyM2 = await fetchFredM2(startDate, endDate, fredApiKey);
+    m2 = buildM2DailySeries(monthlyM2, commonDates);
   }
   return {
     dates: commonDates,

@@ -22,7 +22,8 @@ import { describe, it, expect, beforeAll } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import { classifyRegimeSeries } from "../src/classify";
-import type { BenchmarkDataWithDates, RegimeType } from "../src/types";
+import type { BenchmarkDataWithDates, RegimeResult, RegimeType } from "../src/types";
+import { REGIME_TYPES } from "../src/types";
 
 const TESTDATA_PATH = path.join(__dirname, "testdata/benchmark-data-full.json");
 const TARGETS_DIR = path.join(__dirname, "testdata/targets");
@@ -41,41 +42,32 @@ interface TargetFile {
   eventWindows: EventWindow[];
 }
 
-interface DetectedWindow {
-  start: string;
-  end: string;
-  severity: string;
-}
+const hasTestData = fs.existsSync(TESTDATA_PATH);
+const hasTargets = fs.existsSync(TARGETS_DIR);
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
-function countTradingDays(from: string, to: string): number {
-  const d1 = new Date(from + "T00:00:00Z");
-  const d2 = new Date(to + "T00:00:00Z");
-  if (d2 <= d1) return 0;
-  let count = 0;
-  const d = new Date(d1);
-  d.setUTCDate(d.getUTCDate() + 1);
-  while (d <= d2) {
-    const day = d.getUTCDay();
-    if (day !== 0 && day !== 6) count++;
-    d.setUTCDate(d.getUTCDate() + 1);
-  }
-  return count;
+// Classifying the full fixture is slow, so both suites below share one run.
+let benchmarkData: BenchmarkDataWithDates;
+let regimeSeries: Array<Record<RegimeType, RegimeResult>>;
+
+beforeAll(() => {
+  if (!hasTestData) return;
+  benchmarkData = JSON.parse(fs.readFileSync(TESTDATA_PATH, "utf-8"));
+  regimeSeries = classifyRegimeSeries(benchmarkData);
+});
+
+/** One regime's results for each trading day in the fixture from start to end, inclusive. */
+function resultsBetween(regime: RegimeType, start: string, end: string): RegimeResult[] {
+  return regimeSeries
+    .filter((_, i) => benchmarkData.dates[i]! >= start && benchmarkData.dates[i]! <= end)
+    .map((day) => day[regime]);
 }
 
-function tradingDatesInRange(start: string, end: string): string[] {
-  const result: string[] = [];
-  const d = new Date(start + "T00:00:00Z");
-  const endD = new Date(end + "T00:00:00Z");
-  while (d <= endD) {
-    const day = d.getUTCDay();
-    if (day !== 0 && day !== 6) {
-      result.push(d.toISOString().slice(0, 10));
-    }
-    d.setUTCDate(d.getUTCDate() + 1);
-  }
-  return result;
+/** Share of those days the regime was active. NaN for an empty range, which fails every assertion. */
+function coverageDuring(regime: RegimeType, start: string, end: string): number {
+  const days = resultsBetween(regime, start, end);
+  return days.filter((d) => d.active).length / days.length;
 }
 
 function findMinus15Date(
@@ -98,72 +90,9 @@ function findMinus15Date(
   return null;
 }
 
-function buildDetectedWindows(
-  dates: string[],
-  regimeSeries: Array<Record<RegimeType, { active: boolean; severity: string }>>,
-  regime: RegimeType
-): DetectedWindow[] {
-  const windows: DetectedWindow[] = [];
-  let current: { start: string; severity: string } | null = null;
-
-  for (let i = 0; i < dates.length; i++) {
-    const result = regimeSeries[i]![regime];
-    if (result.active) {
-      if (!current) {
-        current = { start: dates[i]!, severity: result.severity };
-      } else if (result.severity !== current.severity) {
-        windows.push({ start: current.start, end: dates[i - 1]!, severity: current.severity });
-        current = { start: dates[i]!, severity: result.severity };
-      }
-    } else {
-      if (current) {
-        windows.push({ start: current.start, end: dates[i - 1]!, severity: current.severity });
-        current = null;
-      }
-    }
-  }
-  if (current) {
-    windows.push({ start: current.start, end: dates[dates.length - 1]!, severity: current.severity });
-  }
-  return windows;
-}
-
-function buildDetectedDateSet(windows: DetectedWindow[]): Set<string> {
-  const set = new Set<string>();
-  for (const w of windows) {
-    const d = new Date(w.start + "T00:00:00Z");
-    const end = new Date(w.end + "T00:00:00Z");
-    while (d <= end) {
-      set.add(d.toISOString().slice(0, 10));
-      d.setUTCDate(d.getUTCDate() + 1);
-    }
-  }
-  return set;
-}
-
-function findFirstDetectionOnOrAfter(windows: DetectedWindow[], targetDate: string): string | null {
-  const sorted = [...windows].sort((a, b) => a.start.localeCompare(b.start));
-  for (const w of sorted) {
-    if (w.end < targetDate) continue;
-    return w.start >= targetDate ? w.start : targetDate;
-  }
-  return null;
-}
-
 // ─── Test suite ─────────────────────────────────────────────────────────
 
-const hasTestData = fs.existsSync(TESTDATA_PATH);
-const hasTargets = fs.existsSync(TARGETS_DIR);
-
 describe.skipIf(!hasTestData || !hasTargets)("smoke: detectors fire during known market events", () => {
-  let benchmarkData: BenchmarkDataWithDates;
-  let regimeSeries: Array<Record<RegimeType, { active: boolean; severity: string; score: number; signals: Record<string, number> }>>;
-
-  beforeAll(() => {
-    benchmarkData = JSON.parse(fs.readFileSync(TESTDATA_PATH, "utf-8"));
-    regimeSeries = classifyRegimeSeries(benchmarkData);
-  });
-
   const REGIME_CONFIGS: Array<{
     regime: RegimeType;
     maxEntryLag: number;
@@ -219,42 +148,117 @@ describe.skipIf(!hasTestData || !hasTargets)("smoke: detectors fire during known
             anchorDate = gt.start;
           }
 
-          const detectedWindows = buildDetectedWindows(benchmarkData.dates, regimeSeries, config.regime);
-          const detectedDates = buildDetectedDateSet(detectedWindows);
+          const days = resultsBetween(config.regime, anchorDate, gt.end);
 
           // Entry check (required for both tiers)
-          const entryDate = findFirstDetectionOnOrAfter(detectedWindows, anchorDate);
-          expect(entryDate, `No detection found for ${gt.label}`).not.toBeNull();
-          expect(entryDate! <= gt.end, `Detection after window end`).toBe(true);
-
-          const lag = countTradingDays(anchorDate, entryDate!);
+          const lag = days.findIndex((d) => d.active);
+          expect(lag, `No detection found for ${gt.label}`).toBeGreaterThanOrEqual(0);
           expect(lag, `Entry lag ${lag}d exceeds ${effectiveMaxLag}d`).toBeLessThanOrEqual(effectiveMaxLag);
 
           // nber-silent: log observed severity instead of asserting it
           if (isSilent) {
-            const detectedInWindow = detectedWindows.filter(
-              (w) => w.end >= anchorDate && w.start <= gt.end,
-            );
-            const severities = [...new Set(detectedInWindow.map((w) => w.severity))].join(", ");
+            const severities = [...new Set(days.filter((d) => d.active).map((d) => d.severity))].join(", ");
             console.log(
-              `[NBER-silent] ${gt.label.split("—")[0].trim()}: ` +
-              `detected at ${entryDate} (${lag}d lag), severities observed: [${severities}]`,
+              `[NBER-silent] ${gt.label.split("—")[0]!.trim()}: ` +
+              `${lag}d lag, severities observed: [${severities}]`,
             );
             return;
           }
 
           // Coverage check (nber tier only)
           if (effectiveRequireCoverage) {
-            const tradingDays = tradingDatesInRange(anchorDate, gt.end);
-            const covered = tradingDays.filter((d) => detectedDates.has(d)).length;
-            const coveragePct = tradingDays.length > 0 ? covered / tradingDays.length : 0;
+            const coverage = coverageDuring(config.regime, anchorDate, gt.end);
             expect(
-              coveragePct,
-              `Coverage ${(coveragePct * 100).toFixed(0)}% < ${(config.minCoverage * 100).toFixed(0)}%`,
+              coverage,
+              `Coverage ${(coverage * 100).toFixed(0)}% < ${(config.minCoverage * 100).toFixed(0)}%`,
             ).toBeGreaterThanOrEqual(config.minCoverage);
           }
         });
       }
     });
   }
+});
+
+describe.skipIf(!hasTestData)("calibration: label consistency and known events", () => {
+  function activationRate(regime: RegimeType): number {
+    return regimeSeries.filter((d) => d[regime].active).length / regimeSeries.length;
+  }
+
+  // ── Activation rates (informational only — logged, not asserted) ──
+  //
+  // Frequency bands were removed because "crisis should fire 2-12% of the time"
+  // is not a principled constraint — it is an arbitrary aesthetic target that
+  // causes threshold drift. Activation frequency is a RESULT of calibrating
+  // against primary-source episode dates (NBER, CBOE VIX, BLS CPI, FOMC),
+  // not an input. See tests/testdata/targets/*.json for the sourced windows.
+  it("keeps severity and activation consistent and logs rates", () => {
+    const rates: Record<string, string> = {};
+    for (const rt of REGIME_TYPES) {
+      expect(regimeSeries.every(day => day[rt].active === (day[rt].severity !== "off"))).toBe(true);
+      expect(regimeSeries.every(day => Number.isFinite(day[rt].score) && day[rt].score >= 0 && day[rt].score <= 1)).toBe(true);
+      rates[rt] = `${(activationRate(rt) * 100).toFixed(1)}%`;
+    }
+    console.info("Activation rates:", rates);
+  });
+
+  // ── Known event spot-checks ──
+
+  // ── Pre-2020 events ──
+
+  it("GFC (Sep 2008 - Mar 2009): crisis, volatile, and trendDrawdown should dominate", () => {
+    const crisisCov = coverageDuring("crisis", "2008-09-15", "2009-03-09");
+    const volCov = coverageDuring("volatile", "2008-09-15", "2009-03-09");
+    const tdCov = coverageDuring("trendDrawdown", "2008-09-15", "2009-03-09");
+    expect(crisisCov, "Crisis should cover ≥80% of GFC").toBeGreaterThanOrEqual(0.80);
+    expect(volCov, "Volatile should cover ≥80% of GFC").toBeGreaterThanOrEqual(0.80);
+    expect(tdCov, "TrendDrawdown should cover ≥80% of GFC").toBeGreaterThanOrEqual(0.80);
+  });
+
+  it("2011 Debt Ceiling: volatile should activate", () => {
+    const volCov = coverageDuring("volatile", "2011-07-25", "2011-10-15");
+    expect(volCov, "Volatile should cover ≥60% of 2011 debt ceiling").toBeGreaterThanOrEqual(0.60);
+  });
+
+  it("2015 China Devaluation: volatile should activate", () => {
+    const volCov = coverageDuring("volatile", "2015-08-18", "2015-09-30");
+    expect(volCov, "Volatile should cover ≥60% of China deval").toBeGreaterThanOrEqual(0.60);
+  });
+
+  // ── Post-2020 events ──
+
+  it("COVID crash (Feb-Apr 2020): crisis and volatile should activate", () => {
+    const crisisCov = coverageDuring("crisis", "2020-02-20", "2020-04-01");
+    const volCov = coverageDuring("volatile", "2020-02-20", "2020-04-01");
+    expect(crisisCov, "Crisis should cover ≥40% of COVID crash").toBeGreaterThanOrEqual(0.40);
+    expect(volCov, "Volatile should cover ≥60% of COVID crash").toBeGreaterThanOrEqual(0.60);
+  });
+
+  it("2020 Recovery (Jun-Dec 2020): QE should activate", () => {
+    const qeCov = coverageDuring("qe", "2020-06-01", "2020-12-31");
+    expect(qeCov, "QE should cover ≥30% of 2020 recovery").toBeGreaterThanOrEqual(0.30);
+  });
+
+  it("2021 H1 Inflation: inflationary should dominate", () => {
+    const inflCov = coverageDuring("inflationary", "2021-01-01", "2021-06-30");
+    expect(inflCov, "Inflationary should cover ≥60% of 2021 H1").toBeGreaterThanOrEqual(0.60);
+  });
+
+  it("2022 Bear Market (Jun-Oct 2022): trendDrawdown should dominate", () => {
+    const tdCov = coverageDuring("trendDrawdown", "2022-06-01", "2022-10-31");
+    const volCov = coverageDuring("volatile", "2022-06-01", "2022-10-31");
+    expect(tdCov, "TrendDrawdown should cover ≥80% of 2022 bear").toBeGreaterThanOrEqual(0.80);
+    expect(volCov, "Volatile should cover ≥60% of 2022 bear").toBeGreaterThanOrEqual(0.60);
+  });
+
+  it("Liberation Day (Apr 2025): volatile and trendDrawdown should activate", () => {
+    const volCov = coverageDuring("volatile", "2025-04-02", "2025-04-15");
+    const tdCov = coverageDuring("trendDrawdown", "2025-04-02", "2025-04-15");
+    expect(volCov, "Volatile should cover ≥80% of Liberation Day").toBeGreaterThanOrEqual(0.80);
+    expect(tdCov, "TrendDrawdown should cover ≥50% of Liberation Day").toBeGreaterThanOrEqual(0.50);
+  });
+
+  it("2024 Bull Run (Jun-Dec 2024): crisis should NOT be active", () => {
+    const crisisCov = coverageDuring("crisis", "2024-06-01", "2024-12-31");
+    expect(crisisCov, "Crisis should be <5% during 2024 bull").toBeLessThan(0.05);
+  });
 });

@@ -23,7 +23,7 @@ const flags = classifyRegimeSeries(market);
 console.log(readings.at(-1), flags.at(-1)?.volatile);
 ```
 
-`fetchBenchmarkData` requests seven ETFs from Yahoo Finance. The common SPY/TLT calendar anchors all series. Other ETFs can lack early history and missing observations after inception are carried forward. The optional M2 download uses the latest vintage. Always verify the last complete close before using a reading.
+`fetchBenchmarkData` requests seven ETFs from Yahoo Finance. The common SPY/TLT calendar anchors all series. Other ETFs can lack early history and missing observations after inception are carried forward. The optional M2 download uses the latest vintage. The call rejects if any requested download fails, because a missing series would still produce normal-looking labels. Pass `fetchM2: false` to do without FRED. Always verify the last complete close before using a reading.
 
 ## Measurements
 

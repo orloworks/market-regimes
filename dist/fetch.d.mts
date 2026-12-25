@@ -33,6 +33,9 @@ interface FetchOptions {
  * and computes returns. Tickers with shorter histories (VT, TIP, GLD, DBC)
  * get NaN-filled for dates before their inception.
  *
+ * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
+ * a missing series would still produce normal-looking but wrong labels.
+ *
  * @example
  * ```typescript
  * import { fetchBenchmarkData } from "market-regimes/fetch";

@@ -24,7 +24,7 @@ interface YahooChartResult {
 
 interface YahooResponse {
   chart: {
-    result: YahooChartResult[];
+    result: YahooChartResult[] | null;
     error: unknown;
   };
 }
@@ -106,10 +106,7 @@ function buildM2DailySeries(monthlyM2: Map<string, number>, tradingDates: string
   // Sort monthly dates for carry-forward
   const monthlyDates = [...monthlyM2.keys()].sort();
   if (monthlyDates.length < 13) {
-    return {
-      values: Array(tradingDates.length).fill(NaN),
-      yoyGrowth: Array(tradingDates.length).fill(NaN),
-    };
+    throw new Error(`FRED returned ${monthlyDates.length} monthly M2 values; year-over-year growth needs 13`);
   }
 
   const values: number[] = [];
@@ -166,7 +163,8 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
     throw new Error(`Yahoo Finance error for ${ticker}: ${JSON.stringify(data.chart.error)}`);
   }
 
-  const result = data.chart.result[0]!;
+  const result = data.chart.result?.[0];
+  if (!result?.timestamp) throw new Error(`Yahoo Finance returned no prices for ${ticker}`);
   const timestamps = result.timestamp;
   const quote = result.indicators.quote[0]!;
   const adjClose = result.indicators.adjclose?.[0]?.adjclose ?? quote.close;
@@ -188,6 +186,7 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
     opens.push(open != null && open > 0 && close != null && close > 0
       ? open * (price / close) : NaN);
   }
+  if (prices.length === 0) throw new Error(`Yahoo Finance returned no prices for ${ticker}`);
 
   const returns: number[] = [];
   for (let i = 1; i < prices.length; i++) {
@@ -203,6 +202,9 @@ async function fetchTicker(ticker: string, period1: number, period2: number): Pr
  * Downloads daily adjusted close prices, aligns to common trading dates,
  * and computes returns. Tickers with shorter histories (VT, TIP, GLD, DBC)
  * get NaN-filled for dates before their inception.
+ *
+ * Rejects if any ticker download fails, or if M2 fails and `fetchM2` is not false:
+ * a missing series would still produce normal-looking but wrong labels.
  *
  * @example
  * ```typescript
@@ -231,12 +233,7 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   // Fetch all tickers
   const tickerData: Record<string, TickerSeries> = {};
   for (const ticker of TICKERS) {
-    try {
-      tickerData[ticker] = await fetchTicker(ticker, period1, period2);
-    } catch {
-      // Tickers with shorter histories may fail for early start dates
-      tickerData[ticker] = { dates: [], prices: [], opens: [], returns: [] };
-    }
+    tickerData[ticker] = await fetchTicker(ticker, period1, period2);
     if (rateLimitMs > 0) {
       await new Promise((r) => setTimeout(r, rateLimitMs));
     }
@@ -254,14 +251,6 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   // Build aligned series per ticker
   const buildSeries = (ticker: string): { prices: number[]; opens: number[]; returns: number[] } => {
     const td = tickerData[ticker]!;
-    if (td.dates.length === 0) {
-      return {
-        prices: Array(commonDates.length).fill(NaN) as number[],
-        opens: Array(commonDates.length).fill(NaN) as number[],
-        returns: Array(commonDates.length - 1).fill(NaN) as number[],
-      };
-    }
-
     const dateIdx = new Map(td.dates.map((d, i) => [d, i]));
     const prices: number[] = [];
     const opens: number[] = [];
@@ -294,13 +283,8 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   // Fetch M2 money supply from FRED (uses CSV fallback if no API key)
   let m2: { values: number[]; yoyGrowth: number[] } | undefined;
   if (shouldFetchM2) {
-    try {
-      const monthlyM2 = await fetchFredM2(startDate, endDate, fredApiKey);
-      m2 = buildM2DailySeries(monthlyM2, commonDates);
-    } catch {
-      // FRED unavailable — QE detector falls back to bond-only weighting
-      m2 = undefined;
-    }
+    const monthlyM2 = await fetchFredM2(startDate, endDate, fredApiKey);
+    m2 = buildM2DailySeries(monthlyM2, commonDates);
   }
 
   return {

@@ -76,10 +76,13 @@ The `qe` and `newsDriven` labels describe market and money-supply proxies. They 
 
 ```sh
 npm run typecheck
+bun run scripts/fetch-testdata.ts   # once, for the real-history tests
 npm test
 npm run build
 ```
 
-The default tests cover formula checks, deterministic fitting, date alignment and invariance to future data. Historical event coverage tests run when the local benchmark fixture exists. Event coverage measures how classifications describe selected historical windows. Use the [walk-forward comparison](research/README.md) to evaluate forecast error, downside calibration and a costed sizing rule.
+The script downloads market history to `tests/testdata/benchmark-data-full.json`, which is not in the repository, and **overwrites any copy already there**. Without that file `npm test` skips the tests that check labels against dated recessions, volatility spikes, inflation and Fed programmes, and prints a warning.
+
+The default tests cover formula checks, deterministic fitting, date alignment and invariance to future data. Event coverage measures how classifications describe selected historical windows. Use the [walk-forward comparison](research/README.md) to evaluate forecast error, downside calibration and a costed sizing rule.
 
 [MIT license](LICENSE)

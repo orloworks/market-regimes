@@ -46,6 +46,32 @@ describe("return end dates", () => {
     if (name !== "dates") expect(() => detectAllRegimes(data)).toThrow(RangeError);
   });
 
+  it("marks days a detector could not read, in the series and the snapshot", () => {
+    const history = classifyRegimeSeries(market(90));
+    const unread = (rt: (typeof REGIME_TYPES)[number]) => history.filter((day) => day[rt].unavailable).length;
+    // Prices needed for a first reading, less one.
+    expect(Object.fromEntries(REGIME_TYPES.map((rt) => [rt, unread(rt)]))).toEqual({
+      volatile: 21, trendDrawdown: 49, choppy: 63, inflationary: 63, qe: 63, crisis: 10, newsDriven: 42,
+    });
+    expect(history[20]!.volatile).toMatchObject({ active: false, severity: "off", score: 0, unavailable: true });
+    expect(history[21]!.volatile).not.toHaveProperty("unavailable");
+    expect(detectAllRegimes(market(63)).choppy.unavailable).toBe(true);
+    expect(detectAllRegimes(market(64)).choppy).not.toHaveProperty("unavailable");
+  });
+
+  it("marks one unreadable day in the middle without dropping a confirmed label", () => {
+    // Bonds falling against TIPS, gold and commodities keeps inflationary on from day 80.
+    const n = 120;
+    const rising = Array.from({ length: n }, (_, i) => 100 * 1.002 ** Math.max(0, i - 60));
+    const falling = rising.map((p) => 10000 / p);
+    const asset = (prices: number[]) => ({ prices, opens: prices, returns: dailyReturns(prices) });
+    const data = { ...market(n), tlt: asset(falling), tip: asset(rising), gld: asset(rising), dbc: asset(rising) };
+    const gap = { ...data, tip: { ...data.tip, prices: data.tip.prices.map((p, i) => (i === 100 ? NaN : p)) } };
+    const history = classifyRegimeSeries(gap);
+    expect(history.flatMap((day, i) => (i >= 63 && day.inflationary.unavailable ? [i] : []))).toEqual([100]);
+    expect(history[100]!.inflationary).toMatchObject({ active: true, score: 0, unavailable: true });
+  });
+
   it("the series waits for the confirmation days, the snapshot does not", () => {
     // The shock lands on day 85. Entering volatile takes 2 days.
     const history = classifyRegimeSeries(market(95));
@@ -61,6 +87,7 @@ describe("return end dates", () => {
     const past = Array.from({ length: Math.min(504, n - 1) }, (_, k) => detectAllRegimesRaw(market(n - 1 - k)));
     for (const rt of REGIME_TYPES) {
       expect(snapshot[rt].score, rt).toBe(lastDay[rt].score);
+      expect(snapshot[rt].signals, rt).toEqual(lastDay[rt].signals);
       expect(snapshot[rt].active, rt).toBe(snapshot[rt].severity !== "off");
       expect(snapshot[rt].signals.rawScore, rt).toBe(today[rt].score);
       expect(snapshot[rt].score, rt).toBe(percentileRank(today[rt].score, past.map((day) => day[rt].score)));

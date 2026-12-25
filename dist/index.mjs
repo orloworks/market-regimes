@@ -141,13 +141,15 @@ function truncateData(data, daysBack) {
     ...data.m2 ? { m2: { values: s(data.m2.values), yoyGrowth: s(data.m2.yoyGrowth) } } : {}
   };
 }
+function unavailable() {
+  return { active: false, score: 0, signals: {}, unavailable: true };
+}
 function detectCrisis(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   const vtPrices = data.vt?.prices ?? [];
   const spyReturns = data.spy.returns;
   const tltReturns = data.tlt.returns;
-  if (spyPrices.length < 10 || spyReturns.length < 10) return OFF;
+  if (spyPrices.length < 10 || spyReturns.length < 10) return unavailable();
   const lookback = Math.min(spyPrices.length, 252);
   const recentPrices = spyPrices.slice(-lookback);
   const spyHigh252 = Math.max(...recentPrices);
@@ -202,7 +204,7 @@ function detectCrisis(data) {
     crisisScore
   };
   if (Object.values(signals).some((v) => isNaN(v))) {
-    return OFF;
+    return unavailable();
   }
   const override = spyDrawdown < -0.15 && spyTltCorr21 > 0.3 || spyDrawdown < -0.3;
   const recentPrices5d = spyPrices.slice(-6);
@@ -222,9 +224,8 @@ function detectCrisis(data) {
   };
 }
 function detectVolatile(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const spyReturns = data.spy.returns;
-  if (spyReturns.length < 21) return OFF;
+  if (spyReturns.length < 21) return unavailable();
   const recent21 = spyReturns.slice(-21);
   const vol21 = std(recent21, 1) * Math.sqrt(252);
   const volHistory = rollingVolatility(spyReturns, {
@@ -233,7 +234,7 @@ function detectVolatile(data) {
   });
   const volPercentile = percentileRank(vol21, volHistory);
   const signals = { vol21, volPercentile };
-  if (isNaN(vol21) || isNaN(volPercentile)) return OFF;
+  if (isNaN(vol21) || isNaN(volPercentile)) return unavailable();
   const gateActive = vol21 >= 0.2;
   return {
     active: gateActive,
@@ -242,14 +243,13 @@ function detectVolatile(data) {
   };
 }
 function detectTrendDrawdown(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
-  if (spyPrices.length < 50) return OFF;
+  if (spyPrices.length < 50) return unavailable();
   const sma50 = SMA(spyPrices, 50);
   const sma200 = spyPrices.length >= 200 ? SMA(spyPrices, 200) : [];
   const lastSma50 = sma50[sma50.length - 1];
   const lastSma200 = sma200.length > 0 ? sma200[sma200.length - 1] : NaN;
-  if (isNaN(lastSma50)) return OFF;
+  if (isNaN(lastSma50)) return unavailable();
   const hasSma200 = !isNaN(lastSma200) && lastSma200 > 0;
   const maCrossover = hasSma200 ? lastSma50 / lastSma200 : 1;
   const crossScore = hasSma200 ? clamp((1 - maCrossover) / 0.05, 0, 1) : 0;
@@ -277,7 +277,7 @@ function detectTrendDrawdown(data) {
     belowBoth,
     trendScore
   };
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
   const gateActive = drawdownDepth >= 0.1;
   return {
     active: gateActive,
@@ -286,10 +286,9 @@ function detectTrendDrawdown(data) {
   };
 }
 function detectChoppy(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   const spyReturns = data.spy.returns;
-  if (spyPrices.length < 63 || spyReturns.length < 63) return OFF;
+  if (spyPrices.length < 63 || spyReturns.length < 63) return unavailable();
   const sma50 = SMA(spyPrices, 50);
   const sma50Recent = sma50.slice(-21).filter((v) => !isNaN(v));
   let smaFlatness = 0;
@@ -337,7 +336,7 @@ function detectChoppy(data) {
     netReturn63,
     chopScore
   };
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
   const isVolatile = spyVol21 >= 0.3;
   const isDirectional = Math.abs(netReturn63) > 0.08;
   const gateActive = vrMin < 0.85 && crossCount >= 2 && !isVolatile && !isDirectional;
@@ -348,22 +347,21 @@ function detectChoppy(data) {
   };
 }
 function detectInflationary(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const tipPrices = data.tip?.prices ?? [];
   const tltPrices = data.tlt.prices;
   const gldPrices = data.gld?.prices ?? [];
   const dbcPrices = data.dbc?.prices ?? [];
-  if (tipPrices.length < 64 || tltPrices.length < 64 || gldPrices.length < 64 || dbcPrices.length < 64) return OFF;
+  if (tipPrices.length < 64 || tltPrices.length < 64 || gldPrices.length < 64 || dbcPrices.length < 64) return unavailable();
   const tipLast = tipPrices[tipPrices.length - 1];
   const tltLast = tltPrices[tltPrices.length - 1];
   const gldLast = gldPrices[gldPrices.length - 1];
   const dbcLast = dbcPrices[dbcPrices.length - 1];
-  if (!tipLast || !tltLast || !gldLast || !dbcLast) return OFF;
-  if (isNaN(tipLast) || isNaN(tltLast) || isNaN(gldLast) || isNaN(dbcLast)) return OFF;
+  if (!tipLast || !tltLast || !gldLast || !dbcLast) return unavailable();
+  if (isNaN(tipLast) || isNaN(tltLast) || isNaN(gldLast) || isNaN(dbcLast)) return unavailable();
   const tipTltLast = tipLast / tltLast;
   const idx63 = tipPrices.length - 64;
   const tipTlt63Ago = tipPrices[idx63] / tltPrices[idx63];
-  if (!tipTlt63Ago || isNaN(tipTlt63Ago) || tipTlt63Ago === 0) return OFF;
+  if (!tipTlt63Ago || isNaN(tipTlt63Ago) || tipTlt63Ago === 0) return unavailable();
   const tipTltRatio63 = tipTltLast / tipTlt63Ago - 1;
   const tipTltScore = clamp(tipTltRatio63 / 0.05, 0, 1);
   const dbcReturns = dailyReturns(dbcPrices);
@@ -390,7 +388,7 @@ function detectInflationary(data) {
     tltWeakScore,
     inflationScore
   };
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
   const breakevensRising = tipTltRatio63 > 0.02;
   const bondsWeak = tltReturn63 < -0.02;
   const dbcStrong = dbcHasValidData && !isNaN(dbcReturn63) && dbcReturn63 > 0.03;
@@ -404,11 +402,10 @@ function detectInflationary(data) {
   };
 }
 function detectQE(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const spyReturns = data.spy.returns;
   const tltReturns = data.tlt.returns;
   const spyPrices = data.spy.prices;
-  if (spyReturns.length < 63 || tltReturns.length < 63 || spyPrices.length < 50) return OFF;
+  if (spyReturns.length < 63 || tltReturns.length < 63 || spyPrices.length < 50) return unavailable();
   const spyReturn63 = comp(spyReturns.slice(-63));
   const equityMomentum = clamp(spyReturn63 / 0.1, 0, 1);
   const tltReturn63 = comp(tltReturns.slice(-63));
@@ -455,7 +452,7 @@ function detectQE(data) {
     m2GrowthScore: isNaN(m2GrowthScore) ? 0 : m2GrowthScore,
     qeScore
   };
-  if (isNaN(qeScore)) return OFF;
+  if (isNaN(qeScore)) return unavailable();
   const hasStrongMomentum = spyReturn63 > 0.03;
   const hasM2Expansion = Boolean(hasM2) && !isNaN(m2YoY) && m2YoY > 0.05;
   const hasEasyConditions = meltUpScore > 0.15 || decorrelation > 0.3;
@@ -467,15 +464,14 @@ function detectQE(data) {
   };
 }
 function detectNewsDriven(data) {
-  const OFF = { active: false, score: 0, signals: {} };
   const spyPrices = data.spy.prices;
   const spyOpens = data.spy.opens;
   const spyReturns = data.spy.returns;
   const qqqPrices = data.qqq.prices;
   const qqqOpens = data.qqq.opens;
   const qqqReturns = data.qqq.returns;
-  if (spyPrices.length < 42 || spyOpens.length < 42) return OFF;
-  if (spyReturns.length < 42) return OFF;
+  if (spyPrices.length < 42 || spyOpens.length < 42) return unavailable();
+  if (spyReturns.length < 42) return unavailable();
   const dailyVol = spyReturns.length >= 21 ? std(spyReturns.slice(-21), 1) : 7e-3;
   const LARGE_GAP = Math.max(0.015, dailyVol * 1.5);
   const lookback = 21;
@@ -530,7 +526,7 @@ function detectNewsDriven(data) {
     kurtScore,
     newsScore
   };
-  if (Object.values(signals).some((v) => isNaN(v))) return OFF;
+  if (Object.values(signals).some((v) => isNaN(v))) return unavailable();
   const gateActive = avgOutliers >= 7 && avgLargeGaps >= 5;
   return {
     active: gateActive,
@@ -554,22 +550,30 @@ function detectAllRegimesRaw(data) {
   }
   return results;
 }
+function gradeLastDays(data, count) {
+  const read = Math.max(count, Math.min(data.spy.prices.length, count + PERCENTILE_HISTORY_DAYS));
+  const readings = Array.from({ length: read }, (_, i) => detectAllRegimesRaw(truncateData(data, read - 1 - i)));
+  const byRegime = REGIME_TYPES.map((rt) => ({ rt, days: readings.map((day) => day[rt]) }));
+  return Array.from({ length: count }, (_, k) => {
+    const i = read - count + k;
+    const results = {};
+    for (const { rt, days } of byRegime) {
+      const today = days[i];
+      const { severity, percentile } = gradeAt(days, i);
+      results[rt] = {
+        active: severity !== "off",
+        severity,
+        score: percentile,
+        signals: { ...today.signals, rawScore: today.score, percentile },
+        ...today.unavailable ? { unavailable: true } : {}
+      };
+    }
+    return results;
+  });
+}
 function detectAllRegimes(data) {
   assertAligned(data, data.spy.prices.length);
-  const priorDays = Math.max(0, Math.min(PERCENTILE_HISTORY_DAYS, data.spy.prices.length - 1));
-  const days = Array.from({ length: priorDays + 1 }, (_, i) => detectAllRegimesRaw(truncateData(data, priorDays - i)));
-  const results = {};
-  for (const rt of REGIME_TYPES) {
-    const { severity, percentile } = gradeAt(days.map((day) => day[rt]), priorDays);
-    const today = days[priorDays][rt];
-    results[rt] = {
-      active: severity !== "off",
-      severity,
-      score: percentile,
-      signals: { ...today.signals, rawScore: today.score, percentile }
-    };
-  }
-  return results;
+  return gradeLastDays(data, 1)[0];
 }
 
 // src/confirmation.ts
@@ -587,23 +591,14 @@ function confirmSeverities(regimeType, proposed) {
 
 // src/classify.ts
 function classifyRegimeSeries(input) {
-  const { dates } = input;
-  assertAligned(input, dates.length);
-  const rawByDay = dates.map((_, i) => detectAllRegimesRaw(truncateData(input, dates.length - 1 - i)));
-  const results = dates.map(() => ({}));
+  assertAligned(input, input.dates.length);
+  const days = gradeLastDays(input, input.dates.length);
   for (const rt of REGIME_TYPES) {
-    const readings = rawByDay.map((day) => day[rt]);
-    const grades = readings.map((_, i) => gradeAt(readings, i));
-    confirmSeverities(rt, grades.map((g) => g.severity)).forEach((severity, i) => {
-      results[i][rt] = {
-        active: severity !== "off",
-        severity,
-        score: grades[i].percentile,
-        signals: readings[i].signals
-      };
+    confirmSeverities(rt, days.map((day) => day[rt].severity)).forEach((severity, i) => {
+      days[i][rt] = { ...days[i][rt], active: severity !== "off", severity };
     });
   }
-  return results;
+  return days;
 }
 function segmentReturnsByRegime(regimeSeries, symphonyReturns) {
   const result = {};

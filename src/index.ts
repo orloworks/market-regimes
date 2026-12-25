@@ -18,7 +18,7 @@ export {
 } from "./detectors";
 
 // Classification
-export { classifyRegimeSeries, segmentReturnsByRegime, shouldTransition } from "./classify";
+export { classifyRegimeSeries, segmentReturnsByRegime } from "./classify";
 
 // Helpers (exported for advanced usage / testing)
 export {

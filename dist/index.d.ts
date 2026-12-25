@@ -80,7 +80,6 @@ declare function detectAllRegimes(data: BenchmarkData): Record<RegimeType, Regim
  * severity as the current-day snapshot (detectAllRegimes).
  */
 
-declare function shouldTransition(regimeType: RegimeType, currentSeverity: Severity, proposedSeverity: Severity, consecutiveDays: number): boolean;
 /**
  * Process a multi-year date series sequentially through all detectors.
  *
@@ -173,4 +172,4 @@ type RegimeMeasurements = ReturnType<typeof measureRegimeSeries>[number];
 /** P(high variance at t | log returns through t). Refit on the prior 504 observations every 63 sessions. */
 declare function filteredHighVolatility(returns: readonly number[]): (number | null)[];
 
-export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, type RegimeMeasurements, RegimeResult, RegimeType, SMA, Severity, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, modifiedRescaledRange, percentileRank, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, shouldTransition, turbulenceComponents, variance, varianceRatio };
+export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, type RegimeMeasurements, RegimeResult, RegimeType, SMA, Severity, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, modifiedRescaledRange, percentileRank, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };

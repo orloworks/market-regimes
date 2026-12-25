@@ -595,137 +595,41 @@ function detectAllRegimes(data) {
   return results;
 }
 
+// src/confirmation.ts
+function confirmSeverities(regimeType, proposed) {
+  const { activateDays, deactivateDays } = CONFIRMATION_RULES[regimeType];
+  let confirmed = "off";
+  let run = 0;
+  return proposed.map((severity, i) => {
+    run = severity === proposed[i - 1] ? run + 1 : 1;
+    const needed = severity === "off" ? deactivateDays : confirmed === "off" ? activateDays : 1;
+    if (run >= needed) confirmed = severity;
+    return confirmed;
+  });
+}
+
 // src/classify.ts
-function shouldTransition(regimeType, currentSeverity, proposedSeverity, consecutiveDays) {
-  if (currentSeverity === proposedSeverity) return false;
-  const rules = CONFIRMATION_RULES[regimeType];
-  if (proposedSeverity === "off") {
-    return consecutiveDays >= rules.deactivateDays;
-  }
-  if (currentSeverity === "off") {
-    return consecutiveDays >= rules.activateDays;
-  }
-  return true;
-}
-function buildSlice(input, sliceEnd) {
-  const returnEnd = sliceEnd - 1;
-  return {
-    spy: {
-      prices: input.spy.prices.slice(0, sliceEnd),
-      opens: input.spy.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.spy.returns.slice(0, returnEnd)
-    },
-    qqq: {
-      prices: input.qqq.prices.slice(0, sliceEnd),
-      opens: input.qqq.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.qqq.returns.slice(0, returnEnd)
-    },
-    tlt: {
-      prices: input.tlt.prices.slice(0, sliceEnd),
-      opens: input.tlt.opens?.slice(0, sliceEnd) ?? [],
-      returns: input.tlt.returns.slice(0, returnEnd)
-    },
-    vt: {
-      prices: input.vt.prices.slice(0, sliceEnd),
-      returns: input.vt.returns.slice(0, returnEnd)
-    },
-    tip: {
-      prices: input.tip.prices.slice(0, sliceEnd),
-      returns: input.tip.returns.slice(0, returnEnd)
-    },
-    gld: {
-      prices: input.gld.prices.slice(0, sliceEnd),
-      returns: input.gld.returns.slice(0, returnEnd)
-    },
-    dbc: {
-      prices: input.dbc.prices.slice(0, sliceEnd),
-      returns: input.dbc.returns.slice(0, returnEnd)
-    },
-    ...input.m2 ? {
-      m2: {
-        values: input.m2.values.slice(0, sliceEnd),
-        yoyGrowth: input.m2.yoyGrowth.slice(0, sliceEnd)
-      }
-    } : {}
-  };
-}
 function classifyRegimeSeries(input) {
   const { dates } = input;
-  const rawByDay = [];
-  for (let i = 0; i < dates.length; i++) {
-    const sliceData = buildSlice(input, i + 1);
-    rawByDay.push(detectAllRegimesRaw(sliceData));
-  }
-  const results = [];
-  const accumulators = {};
+  const rawByDay = dates.map((_, i) => detectAllRegimesRaw(truncateData(input, dates.length - 1 - i)));
+  const results = dates.map(() => ({}));
   for (const rt of REGIME_TYPES) {
-    accumulators[rt] = { currentSeverity: "off", consecutiveDays: 0, pendingSeverity: null };
-  }
-  for (let i = 0; i < dates.length; i++) {
-    const dayResults = {};
-    for (const rt of REGIME_TYPES) {
-      const raw = rawByDay[i][rt];
-      if (rt === "newsDriven" && raw.score === 0 && !raw.active) {
-        dayResults[rt] = raw;
-        continue;
-      }
-      const histStart = Math.max(0, i - PERCENTILE_HISTORY_DAYS);
-      const history = [];
-      for (let j = histStart; j < i; j++) {
-        history.push(rawByDay[j][rt].score);
-      }
-      const pctile = history.length > 10 ? percentileRank(raw.score, history) : raw.score;
-      let proposedSeverity = severityFromPercentile(pctile);
-      if (raw.signals._gateActive !== void 0 && raw.signals._gateActive !== 1) {
-        proposedSeverity = "off";
-      }
-      if (rt === "crisis" && raw.signals._crisisOverride === 1) {
-        proposedSeverity = "severe";
-      }
-      const acc = accumulators[rt];
-      if (rt === "crisis" && raw.signals._crisisOverride === 1) {
-        acc.currentSeverity = "severe";
-        acc.consecutiveDays = 1;
-        acc.pendingSeverity = null;
-        dayResults[rt] = { active: true, severity: "severe", score: pctile, signals: raw.signals };
-        continue;
-      }
-      if (proposedSeverity !== acc.currentSeverity) {
-        if (acc.pendingSeverity === proposedSeverity) {
-          acc.consecutiveDays++;
-        } else {
-          acc.pendingSeverity = proposedSeverity;
-          acc.consecutiveDays = 1;
-        }
-        if (shouldTransition(rt, acc.currentSeverity, proposedSeverity, acc.consecutiveDays)) {
-          acc.currentSeverity = proposedSeverity;
-          acc.pendingSeverity = null;
-          dayResults[rt] = {
-            active: acc.currentSeverity !== "off",
-            severity: acc.currentSeverity,
-            score: pctile,
-            signals: raw.signals
-          };
-        } else {
-          dayResults[rt] = {
-            active: acc.currentSeverity !== "off",
-            severity: acc.currentSeverity,
-            score: pctile,
-            signals: raw.signals
-          };
-        }
-      } else {
-        acc.pendingSeverity = null;
-        acc.consecutiveDays = 0;
-        dayResults[rt] = {
-          active: acc.currentSeverity !== "off",
-          severity: acc.currentSeverity,
-          score: pctile,
-          signals: raw.signals
-        };
-      }
-    }
-    results.push(dayResults);
+    const readings = rawByDay.map((day) => day[rt]);
+    const percentiles = [];
+    const proposed = readings.map((raw, i) => {
+      const history = readings.slice(Math.max(0, i - PERCENTILE_HISTORY_DAYS), i).map((r) => r.score);
+      percentiles.push(history.length > 10 ? percentileRank(raw.score, history) : raw.score);
+      if (raw.signals._crisisOverride === 1) return "severe";
+      return raw.active ? severityFromPercentile(percentiles[i]) : "off";
+    });
+    confirmSeverities(rt, proposed).forEach((severity, i) => {
+      results[i][rt] = {
+        active: severity !== "off",
+        severity,
+        score: percentiles[i],
+        signals: readings[i].signals
+      };
+    });
   }
   return results;
 }
@@ -994,7 +898,6 @@ export {
   rollingKurtosis,
   segmentReturnsByRegime,
   severityFromPercentile,
-  shouldTransition,
   turbulenceComponents,
   variance,
   varianceRatio

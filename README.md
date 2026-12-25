@@ -45,7 +45,7 @@ For direct use, the package exports `varianceRatio`, `modifiedRescaledRange`, `f
 
 ## Legacy classifications
 
-`classifyRegimeSeries(data)` returns one record per date with `active`, `severity`, `score` and component `signals` for each flag. It ranks raw scores against up to 504 preceding scores after warm-up. The project cutoffs for mild, moderate and severe are 60%, 75% and 90%. Gates can veto a label and an extreme crisis can override the rank. An active label can change severity immediately. Entering or leaving a label requires consecutive proposed readings as shown below.
+`classifyRegimeSeries(data)` returns one record per date with `active`, `severity`, `score` and component `signals` for each flag. It ranks raw scores against up to 504 preceding scores after warm-up. The project cutoffs for mild, moderate and severe are 60%, 75% and 90%. Gates can veto a label and an extreme crisis can override the rank. Entering a label takes the same severity for the number of days in a row shown below, so a change of level restarts the count. Leaving takes that many days in a row of "off". An active label can change severity immediately.
 
 | Flag | Main inputs | Days to enter / exit |
 |---|---|---:|

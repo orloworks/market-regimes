@@ -46,10 +46,12 @@ export function severityFromPercentile(pctile: number): Severity {
 }
 
 /**
- * Truncate BenchmarkData to end at `length - daysBack`, simulating
- * "what the data looked like daysBack trading days ago."
+ * What the data looked like `daysBack` trading days ago.
+ *
+ * Cuts the same number of entries off the end of every array, so all of them must end on
+ * the same day. Return j spans prices j and j+1, so the last return kept is the last completed one.
  */
-function truncateData(data: BenchmarkData, daysBack: number): BenchmarkData {
+export function truncateData(data: BenchmarkData, daysBack: number): BenchmarkData {
   if (daysBack <= 0) return data;
   const s = <T>(arr: T[]): T[] => arr.slice(0, -daysBack);
   return {

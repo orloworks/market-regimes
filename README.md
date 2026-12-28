@@ -9,12 +9,13 @@ Measure market conditions at each close and test whether they help forecast an i
 | How is each state defined? | [All 30 rules, weights and confirmation](docs/regime-rules.md) · [Estimator formulas and papers](docs/measurement-sources.md) |
 | Which claims have been checked against papers? | [Partial replications and earlier claims](docs/paper-audit.md) · [Forecast sources](docs/forecast-sources.md) |
 | Do labels match outside evidence? | [Historical reference sources](docs/historical-label-sources.md) · [Episode and financial stress comparisons](docs/historical-labels.md) |
+| Does each label earn its extra complexity? | [Seven single-rule benchmarks and delayed risk tests](docs/label-benchmarks.md) |
 | Do these words match public discussion? | [US newspaper comparison and tests of what the labels mean](docs/public-discourse.md) |
 | Is there time to act after detection? | [Daily delays, exits and costs](docs/reaction-study.md) · [Weekly results](docs/strategy-results.md) |
 | Can we anticipate strategy losses or volatility? | [Risk results](docs/risk-study.md) · [Timing, math and inference](docs/forecast-math.md) |
 | How can I reproduce the studies? | [Data and commands](research/README.md) · [Record returns](research/README.md#prospective-study) · [Record descriptions and risk](research/README.md#market-descriptions-and-risk-monitor) |
 
-**How to read a label.** A confirmed flag describes the inputs that triggered it. For example, `qe` requires favorable equity conditions and can stay off when the Fed announces purchases. In 248 months of US newspaper data the volatility flag broadly tracked attention to market risk. The inflation flag showed almost no correspondence with the share of volatility articles about inflation. See [the evidence and cautions](docs/public-discourse.md).
+**How to read a label.** Use `REGIME_LABELS[key]` for display and the original key for storage. For example, `inflationary` measures TIP strength relative to TLT. It showed almost no correspondence with the share of volatility articles about inflation. See [the newspaper evidence](docs/public-discourse.md). In a [separate comparison](docs/label-benchmarks.md), none of 21 eligible strategy risk tests established an advantage over a simpler rule. Five labels lacked enough episodes for any eligible test.
 
 ## Quick start
 
@@ -35,7 +36,7 @@ console.log(readings.at(-1), flags.at(-1)?.volatile, states.at(-1)?.ages.turbule
 
 ## Market descriptions and NanuQuant
 
-`describeMarket(market)` returns the latest date, detector version, M2 availability, seven confirmed flags with severity and signals, the latest measurements and all 30 state ages. It uses the same confirmation rules as the historical replay. Supply at least 757 aligned closes and keep the start date fixed. Use `requiredLastDate` when fetching a specific close to reject stale ETF quotes before alignment.
+`describeMarket(market)` returns the latest date, detector version, M2 availability, seven confirmed flags with severity and signals, their display names in `labels`, the latest measurements and all 30 state ages. It uses the same confirmation rules as the historical replay. Supply at least 757 aligned closes and keep the start date fixed. Use `requiredLastDate` when fetching a specific close to reject stale ETF quotes before alignment.
 
 The library uses `nanuquant-ts` for reusable statistics. This project owns input timing, classification rules, episode tracking and strategy forecast evaluation. That separation lets a caller use the measurements without adopting a trading policy or the research recorder.
 
@@ -44,7 +45,7 @@ import { describeMarket, measureStrategyRisk } from "market-regimes";
 import * as math from "nanuquant-ts";
 
 const snapshot = describeMarket(market); // market from Quick start
-console.log(snapshot.date, snapshot.flags.volatile.severity, snapshot.ages.volatile);
+console.log(snapshot.date, snapshot.labels.volatile, snapshot.flags.volatile.severity, snapshot.ages.volatile);
 console.log(measureStrategyRisk([100, 90, 99], math)); // 10% maximum drawdown
 ```
 
@@ -80,15 +81,17 @@ Use [the daily replay](research/README.md#daily-reaction-and-exit-study) to comp
 
 A day a detector could not read, for example before it has enough history, has `unavailable: true`. The field is absent on every other day. An unread day has a score of 0 and counts as "off" for ranking and confirmation, so without this field it looks the same as a calm one. A label that was already confirmed can stay active through it.
 
-| Flag | Main inputs | Days to enter / exit |
-|---|---|---:|
-| `volatile` | Trailing SPY volatility and its historical rank | 2 / 7 |
-| `trendDrawdown` | Drawdown, duration, moving averages | 3 / 10 |
-| `choppy` | Crossovers, streaks, a heuristic variance ratio and direction filters | 3 / 5 |
-| `inflationary` | TIP relative to TLT, DBC, gold and bond returns | 5 / 10 |
-| `qe` | Market proxies and optional M2 growth | 7 / 10 |
-| `crisis` | Drawdowns, correlations and extreme losses | 1 / 10 |
-| `newsDriven` | Gaps, outliers and kurtosis | 3 / 5 |
+| Stable key | Display name | Main inputs | Days to enter / exit |
+|---|---|---|---:|
+| `volatile` | Elevated SPY volatility | Trailing volatility and historical rank | 2 / 7 |
+| `trendDrawdown` | Sustained SPY drawdown | Depth, duration, moving averages | 3 / 10 |
+| `choppy` | Range-bound reversals | Crossovers, streaks, variance ratios and direction filters | 3 / 5 |
+| `inflationary` | TIP strength relative to TLT | TIP/TLT, DBC, gold and bond returns | 5 / 10 |
+| `qe` | SPY above trend with low volatility or negative bond correlation | SPY vs. 50-day mean, equity and bond returns, volatility, correlation and optional M2 | 7 / 10 |
+| `crisis` | Equity selloff stress | Drawdowns, correlations and extreme losses | 1 / 10 |
+| `newsDriven` | Frequent gaps and outsized moves | Gaps, outliers and kurtosis | 3 / 5 |
+
+The exported `REGIME_LABELS` map also works with saved version 8 records that lack `labels`. The new names leave all gates, severity levels and confirmation periods unchanged. An active flag can persist after the original condition ends. See the [exact rules](docs/regime-rules.md) and [simple benchmarks](docs/label-benchmarks.md).
 
 **`newsDriven` never activated in the corrected historical sample.** Its gate was set on mismatched opening prices. With both prices adjusted the gate stayed closed from July 2002 through April 2026 ([#13](https://github.com/orloworks/market-regimes/issues/13)).
 

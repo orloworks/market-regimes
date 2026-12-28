@@ -58,3 +58,11 @@ For direct language agreement, sample quiet months, selloffs and contentious cas
 For product value, randomly give analysts identical charts and exposure histories with or without labels. Score factual errors, unsupported claims about cause and time to explain a loss. Compare with simply displaying the underlying measurements. Keep [lagged strategy forecasting](forecast-math.md) separate from either language test.
 
 [Reproduce the newspaper comparison](../research/README.md#newspaper-agreement). The [implementation](../research/discourse.py) records input hashes. The archived [PolicyUncertainty.com workbook](https://www.policyuncertainty.com/media/EMV_Data.xlsx) had SHA-256 `ef7babf8eba312bcf30fc9fa9704b68037b8bab5000c48a7e99fec264336e78f`. The provider updates the workbook and historical values may change.
+
+## Where a news service belongs
+
+Keep live news collection in a separate service. Provider credentials, licensing, polling, article storage, duplicate detection, corrections and text classification have their own operational requirements. A market history must remain replayable when that service is offline. This repository owns the [price patterns and their benchmarks](label-benchmarks.md), the optional newspaper audit and any future tests of news as a separate input.
+
+For a future integration, export immutable, versioned observations with event ID, asset or market scope, source, topic, score, coverage status, event time, first publication time, revision time, receipt time and the time the score became available. At a decision close, take only the latest revision already published, received and scored by that close. Preserve the earlier record when an article changes. Distinguish a functioning feed reporting zero stories from a missing feed. Keep monthly retrospective totals out of daily forecasts.
+
+As a first test, compare a price-only forecast with the same model plus timestamped news on exactly the same decisions. Score future strategy risk after the same delay. For the separate question of attribution, compare with independently coded event reports and count both missed events and unexplained jumps. A later explanation can be useful for attribution even when it arrived too late to forecast. The existing `newsDriven` key stays price-only.

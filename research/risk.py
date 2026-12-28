@@ -169,7 +169,8 @@ def score(t, y, mean, base, model, edited, age, minimum_age, outside):
         yield target, row, days, loss
 
 
-def strategy(path, dates, spy, tlt, raw, ages, cases, writer):
+def aligned_curve(path, dates):
+    """Retain calendar offsets, trimming only dates after the last NAV."""
     nav, edit = read_nav(path)
     curve = np.array([nav.get(date.fromisoformat(day), np.nan) for day in dates])
     valid = np.flatnonzero(np.isfinite(curve))
@@ -181,10 +182,16 @@ def strategy(path, dates, spy, tlt, raw, ages, cases, writer):
         if edit
         else None
     )
+    return curve[:end], valid[0], edited
+
+
+def strategy(path, dates, spy, tlt, raw, ages, cases, writer):
+    curve, first, edited = aligned_curve(path, dates)
+    end = len(curve)
     labels = {k: v[:end] for k, v in ages.items()}
     rows = {}
     for h in HORIZONS:
-        x, risk = features(curve[:end], spy[:end], tlt[:end], h, valid[0])
+        x, risk = features(curve, spy[:end], tlt[:end], h, first)
         outside = outside_shocks(dates[:end], h)
         for delay in DELAYS:
             for name, t, n, y, mean, base, model in forecasts(

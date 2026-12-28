@@ -6,6 +6,7 @@ Start with the [30 state rules](../docs/regime-rules.md), [forecast math](../doc
 |---|---|---|
 | `npm run research:papers` | Public Cboe archives | Recheck selected Giot and Whaley findings |
 | `npm run research:labels` | Benchmark and public series | Audit target windows, stress agreement and time to act |
+| `npm run research:benchmarks` | Benchmark and public series, optional NAV directory | Compare each flag with one simpler rule, then test delayed strategy risk if NAVs are supplied |
 | `npm run research:discourse` | Benchmark, public series and EMV workbook | Compare monthly labels with US newspaper coverage |
 | `npm run research:strategies -- "$NAV_DIR"` | Benchmark and private NAVs | Weekly forecast and sizing comparisons |
 | `npm run research:reaction -- "$NAV_DIR"` | Same inputs | Daily episodes, delayed execution and exits |
@@ -31,6 +32,19 @@ The paper command downloads the [Cboe archives](inputs.py) into `research/.cache
 Run `npm run research:labels` with the historical benchmark at `tests/testdata/benchmark-data-full.json` described below. This needs no strategy histories. It uses the daily study’s archive corrections, public Cboe and FRED data and the same 756-session warm-up. The archived fixture ends April 24, 2026. Keep the tracked windows fixed for this comparison. To regenerate them, `bun run scripts/generate-episode-targets.ts 2026-04-26` rewrites the target files with the original weekend cutoff and new retrieval timestamps. Compare dates before accepting a new data vintage.
 
 The [audit](label_audit.py) writes `research/output/labels.json`. It checks the two reconstructed reference series and both independently computed shock flags, then reports each calibration check, same-close overlap, next-interval overlap at 1/2/5 closes, time remaining for all 30 states and the exploratory 21-return volatility diagnostic. The delay counts both entries and exits. A window with missing decisions fails the audit. Outside windows, unavailable readings drop out of the denominator. It also downloads the [OFR global financial stress index](https://www.financialresearch.gov/financial-stress-index/) and compares each flag against strictly positive readings on matched observation dates. This series is used only for retrospective agreement. See the [results and evaluation scope](../docs/historical-labels.md) and [primary sources](../docs/historical-label-sources.md).
+
+## Single-rule comparisons
+
+Use the historical label archive and its corrections. Run from the project root after activating the research environment. The first command needs no strategy data. The second accepts the same [strategy inputs](#strategy-inputs) as the risk study.
+
+```sh
+npm run research:benchmarks -- --output research/output/market-only.json
+OPENBLAS_NUM_THREADS=1 npm run research:benchmarks -- "$NAV_DIR"
+```
+
+The [script](benchmarks.py) writes `research/output/benchmarks.json` by default. `agreement` contains matched counts and separate reference tables. With NAVs, `strategies` holds private per-strategy results, `aggregate` summarizes eligible comparisons, and `settings` records file hashes, delay and bootstrap settings. An empty target map means the test lacked mature observations or one input was constant. A null gain means the baseline had zero squared error. Keep these files local. Repeating the command replaces its output, so choose a distinct `--output` to preserve a run.
+
+The [design and findings](../docs/label-benchmarks.md) explain why this test scores every matched decision, even when both signals are off. It compares separate models with the same number of inputs. The [risk study](#strategy-risk-forecasts) instead asks what a flag adds to the controls during selected periods. Their uncertainty intervals cover separate families of comparisons.
 
 ## Newspaper agreement
 

@@ -31,6 +31,7 @@
     "prepare": "tsup",
     "research:papers": "npm run build && python3 research/papers.py",
     "research:labels": "npm run build && python3 research/label_audit.py",
+    "research:benchmarks": "npm run build && python3 research/benchmarks.py",
     "research:discourse": "npm run build && python3 research/discourse.py",
     "research:strategies": "npm run build && python3 research/evaluate.py",
     "research:reaction": "npm run build && python3 research/reaction.py",

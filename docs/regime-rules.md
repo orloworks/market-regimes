@@ -6,6 +6,8 @@ The [papers and estimators](measurement-sources.md) explain what the inputs meas
 
 ## Seven confirmed labels
 
+The headings retain the historical API vocabulary. Use the [display names](../README.md#legacy-classifications) in reports. Each label has a [single-rule comparison](label-benchmarks.md) that skips grading and confirmation.
+
 The [detectors](../src/detectors.ts) use simple adjusted returns. Let $c(x)=\min(1,\max(0,x))$. Let $R_k$ be the compounded return over $k$ intervals, $A_k$ the mean of the last $k$ closes, $D$ the positive drawdown fraction from the highest of the last 252 closes, and $V$ the sample standard deviation of the last 21 daily returns times $\sqrt{252}$. Unless a ticker is specified, these refer to SPY. Let $\rho$ be the latest defined 21-session SPY–TLT return correlation, falling back to zero. A threshold of 0.02 means 2%.
 
 Each detector produces a raw score and an activation condition. A high score alone may leave the label off. These formulas describe full windows. See [input checks and early-history fallbacks](../src/detectors.ts) for initialization.

@@ -19,6 +19,13 @@ describe("confirmSeverities", () => {
       .toEqual(["off", "off", "off", "off", "mild"]);
   });
 
+  it("requires persistence at the same level even when severity keeps increasing", () => {
+    expect(confirmSeverities("choppy", ["mild", "mild", "mild"]))
+      .toEqual(["off", "off", "mild"]);
+    expect(confirmSeverities("choppy", ["mild", "moderate", "severe", "severe", "severe"]))
+      .toEqual(["off", "off", "off", "off", "severe"]);
+  });
+
   it("applies a level change at once while active", () => {
     expect(confirmSeverities("volatile", ["mild", "mild", "severe", "moderate"]))
       .toEqual(["off", "mild", "severe", "moderate"]);

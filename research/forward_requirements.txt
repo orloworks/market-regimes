@@ -1,0 +1,4 @@
+-r requirements.txt
+# This exchange_calendars release expects nanosecond session timestamps.
+pandas==2.3.3
+exchange_calendars==4.11.1

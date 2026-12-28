@@ -1,18 +1,11 @@
 /**
- * Convergence tests — verify detectors fire during primary-source-dated episodes.
- *
- * Each target file in testdata/targets/ lists episodes dated from a primary
- * academic or government source:
- *   - crisis:       Two-tier list:
- *                     "nber" — NBER Business Cycle Dating Committee recession dates
- *                     "nber-silent" — significant bear markets where NBER was silent
- *                       (2022 rate-hike bear). Relaxed pass criteria: entry-only,
- *                       no coverage floor, observed severity logged.
- *   - volatile:     CBOE VIX daily close > 30 sustained >= 10 trading days
- *   - inflationary: FRED T10YIE (10-year breakeven) > 2.5% sustained >= 65 days
- *   - qe:           Federal Reserve FOMC LSAP program announcement/end dates (WALCL)
- *   - choppy:       No primary source with dated episodes exists — empty eventWindows,
- *                   so no convergence tests are generated for that regime.
+ * Smoke tests for the project's historical calibration windows.
+ * See docs/historical-label-sources.md for definitions and source differences.
+ *   - crisis:       Two NBER peak-to-trough windows and a 2022 bear market.
+ *   - volatile:     Cboe VIX daily close > 30 for >= 10 observations.
+ *   - inflationary: FRED T10YIE > 2.5% for >= 65 observations.
+ *   - qe:           Selected market-response windows around Fed asset purchases.
+ *   - choppy:       No dated targets.
  *
  * Requires testdata/benchmark-data-full.json, built by scripts/fetch-testdata.ts.
  * Without it every test here is skipped, with a warning that says how to get it.
@@ -111,11 +104,8 @@ describe.skipIf(!hasTestData || !hasTargets)("smoke: detectors fire during known
     // Volatile: requires vol ≥ 20% annualized gate, so calm tails of windows won't activate.
     // 15d entry lag because confirmation hysteresis can delay initial activation.
     { regime: "volatile", maxEntryLag: 15, requireCoverage: true, minCoverage: 0.50 },
-    // Inflationary: requires TIP/TLT + bonds weak + commodity confirmation.
-    // 25d entry lag because inflation signals build gradually (63d lookback).
-    // 30% coverage (not 50%): market signals (TIP/TLT, commodities) are forward-looking
-    // and deactivate months before CPI falls back below 4%. The BLS-dated window is
-    // longer than the window our market signals stay elevated. See target file.
+    // TIP/TLT momentum plus either weak TLT or gains in both DBC and GLD.
+    // The reference uses sustained ten-year breakeven levels.
     { regime: "inflationary", maxEntryLag: 25, requireCoverage: true, minCoverage: 0.30 },
     { regime: "choppy", maxEntryLag: 15, requireCoverage: false, minCoverage: 0 },
     // QE: 90d entry lag because monetary policy effects take time to manifest
@@ -192,11 +182,7 @@ describe.skipIf(!hasTestData)("calibration: label consistency and known events",
 
   // ── Activation rates (informational only — logged, not asserted) ──
   //
-  // Frequency bands were removed because "crisis should fire 2-12% of the time"
-  // is not a principled constraint — it is an arbitrary aesthetic target that
-  // causes threshold drift. Activation frequency is a RESULT of calibrating
-  // against primary-source episode dates (NBER, CBOE VIX, BLS CPI, FOMC),
-  // not an input. See tests/testdata/targets/*.json for the sourced windows.
+  // Report the frequencies implied by these rules without imposing target rates.
   it("keeps severity and activation consistent and logs rates", () => {
     const rates: Record<string, string> = {};
     for (const rt of REGIME_TYPES) {

@@ -42,6 +42,8 @@ interface FetchOptions {
   fredApiKey?: string;
   /** Default true. Dated by publication, but later revisions are included, so unsuitable for historical forecasts. */
   fetchM2?: boolean;
+  /** When supplied, each ETF must have its own final quote on this date before alignment. */
+  requiredLastDate?: string;
 }
 
 interface TickerSeries {
@@ -225,6 +227,9 @@ export async function fetchBenchmarkData(options: FetchOptions = {}): Promise<Be
   const tickerData: Record<string, TickerSeries> = {};
   for (const ticker of TICKERS) {
     tickerData[ticker] = await fetchTicker(ticker, period1, period2);
+    if (options.requiredLastDate && tickerData[ticker]!.dates.at(-1) !== options.requiredLastDate) {
+      throw new Error(`Expected ${ticker} final quote on ${options.requiredLastDate}`);
+    }
     if (rateLimitMs > 0) {
       await new Promise((r) => setTimeout(r, rateLimitMs));
     }

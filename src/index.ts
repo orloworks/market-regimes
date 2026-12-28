@@ -36,3 +36,10 @@ export {
 export { measureRegimeSeries, varianceRatio, modifiedRescaledRange, financialTurbulence, turbulenceComponents, impliedVolatilitySeries } from "./measurements";
 export type { MeasurementInput, RegimeMeasurements } from "./measurements";
 export { filteredHighVolatility } from "./markov";
+
+// Causal, individually testable states. These do not change the legacy labels.
+export { regimeStateSeries, STATE_RULES } from "./states";
+export type { StateName, StateAges } from "./states";
+
+export { describeMarket, measureStrategyRisk } from "./profile";
+export type { RiskMath } from "./profile";

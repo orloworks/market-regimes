@@ -47,9 +47,9 @@ The paired 13-week block bootstrap gives a 95% interval of **−0.06% to +22.14%
 - **Downside.** There were 54 weekly breaches of a 5% loss from entry at any held close. Most came from a small minority of the strategies. Four strategies have zero control Brier loss, making their relative comparisons undefined. The historical frequency beat the regression controls for all six remaining strategies. Magnitude helped two and flags helped one.
 - **Costed sizing.** Targeting 15% annual volatility with magnitude forecasts and a 100% exposure cap gave a median average target of 99.18%. Against the fixed target matched to each strategy's average, annualized volatility fell for all ten by a median 1.41 percentage points. Annualized growth fell for all ten by a median 2.72 points. Maximum drawdown improved for four. The fixed target uses hindsight. Against control-based sizing, magnitude improved annualized growth for two. The simulation charges 3 bp per dollar of allocation turnover and assumes zero cash yield.
 
-## Next decision
+## Follow-up studies
 
-Freeze the magnitude-only addition, the control set, strategy versions and the weekly loss before collecting new observations. Keep the historical mean in the comparison. Archive each forecast, input vintage, actual position and next executable close as they occur. Retain retired strategies in the evaluation universe. Decide on allocation changes separately from statistical improvement, using costs and a risk budget chosen in advance.
+The [daily study](reaction-study.md) tests whether a confirmed signal leaves enough time to enter before exit. The [risk study](risk-study.md) compares continuous shocks against a baseline that already has VIX. The [prospective study](../research/README.md#one-primary-review) records established daily shocks and uses a single joint return review. Its design differs from this weekly exploratory replay. The [risk monitor](../research/README.md#market-descriptions-and-risk-monitor) separately tracks future downside, drawdown and volatility.
 
 To run the same comparison on your own strategies, put one NAV file per strategy in a directory, as the [research guide](../research/README.md#strategy-inputs) describes.
 

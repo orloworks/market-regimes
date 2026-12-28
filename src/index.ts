@@ -41,5 +41,5 @@ export { filteredHighVolatility } from "./markov";
 export { regimeStateSeries, STATE_RULES } from "./states";
 export type { StateName, StateAges } from "./states";
 
-export { describeMarket, measureStrategyRisk } from "./profile";
+export { describeMarket, measureStrategyRisk, REGIME_LABELS } from "./profile";
 export type { RiskMath } from "./profile";

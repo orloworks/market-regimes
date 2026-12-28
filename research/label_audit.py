@@ -50,6 +50,18 @@ def table(signal, target):
     )
 
 
+def stress_levels(hashes):
+    path = public_file("OFR-FSI.csv")
+    hashes[path.name] = sha(path)
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        return {r["Date"]: float(r["OFR FSI"]) for r in csv.DictReader(f)}
+
+
+def purchase_windows(windows):
+    """Replace only QE1's project response period with announcement through MBS completion."""
+    return [dict(start="2008-11-25", end="2010-03-31"), *windows[1:]]
+
+
 def stress_agreement(days, ages, levels):
     """OFR defines positive global FSI as above-average stress. Evaluation only."""
     fsi = np.array([levels.get(day, np.nan) for day in days])
@@ -241,9 +253,8 @@ def audit():
         dict(start="2020-03-01", end="2020-04-30"),
     ]
     results["crisisNberMonths"] = overlap(days, ages["crisis"], nber)
-    qe1 = [dict(start="2008-11-25", end="2010-03-31")]
     results["qeWithOriginalProgramOne"] = overlap(
-        days, ages["qe"], qe1 + windows["qe"][1:]
+        days, ages["qe"], purchase_windows(windows["qe"])
     )
     later = days[published:]
     whaley = sustained(data["vix"], 34.22, 21, later[0], later[-1])
@@ -258,10 +269,7 @@ def audit():
             raise ValueError(f"{name} does not match the independent calculation")
 
     signals = {k: ages[k] for k in ("volatile", "vix", "highVolProbability")}
-    path = public_file("OFR-FSI.csv")
-    hashes[path.name] = sha(path)
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        levels = {r["Date"]: float(r["OFR FSI"]) for r in csv.DictReader(f)}
+    levels = stress_levels(hashes)
     return dict(
         first=days[0],
         last=days[-1],

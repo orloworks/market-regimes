@@ -190,11 +190,30 @@ declare function regimeStateSeries(rows: readonly RegimeMeasurements[], confirme
     ages: StateAges;
 }[];
 
+/** Display names describe the price pattern. Persist the stable RegimeType keys. */
+declare const REGIME_LABELS: Readonly<{
+    readonly volatile: "Elevated SPY volatility";
+    readonly trendDrawdown: "Sustained SPY drawdown";
+    readonly choppy: "Range-bound reversals";
+    readonly inflationary: "TIP strength relative to TLT";
+    readonly qe: "SPY above trend with low volatility or negative bond correlation";
+    readonly crisis: "Equity selloff stress";
+    readonly newsDriven: "Frequent gaps and outsized moves";
+}>;
 /** Latest confirmed description, with the same history and age counts as a replay. */
 declare function describeMarket(data: BenchmarkDataWithDates & MeasurementInput): {
     date: string;
     version: number;
     usesM2: boolean;
+    labels: Readonly<{
+        readonly volatile: "Elevated SPY volatility";
+        readonly trendDrawdown: "Sustained SPY drawdown";
+        readonly choppy: "Range-bound reversals";
+        readonly inflationary: "TIP strength relative to TLT";
+        readonly qe: "SPY above trend with low volatility or negative bond correlation";
+        readonly crisis: "Equity selloff stress";
+        readonly newsDriven: "Frequent gaps and outsized moves";
+    }>;
     flags: Record<RegimeType, RegimeResult>;
     ages: StateAges;
     measurements: {
@@ -238,4 +257,4 @@ declare function measureStrategyRisk(nav: readonly number[], math?: RiskMath): {
     breach5: number;
 };
 
-export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, RawReading, type RegimeMeasurements, RegimeResult, RegimeType, type RiskMath, SMA, STATE_RULES, Severity, type StateAges, type StateName, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, describeMarket, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, measureStrategyRisk, modifiedRescaledRange, percentileRank, regimeStateSeries, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };
+export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, REGIME_LABELS, RawReading, type RegimeMeasurements, RegimeResult, RegimeType, type RiskMath, SMA, STATE_RULES, Severity, type StateAges, type StateName, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, describeMarket, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, measureStrategyRisk, modifiedRescaledRange, percentileRank, regimeStateSeries, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };

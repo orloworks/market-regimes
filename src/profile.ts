@@ -2,7 +2,18 @@ import { downsideDeviation, maxDrawdown, std } from "nanuquant-ts";
 import { classifyRegimeSeries } from "./classify";
 import { measureRegimeSeries, type MeasurementInput } from "./measurements";
 import { regimeStateSeries } from "./states";
-import { REGIME_DETECTOR_VERSION, type BenchmarkDataWithDates } from "./types";
+import { REGIME_DETECTOR_VERSION, type BenchmarkDataWithDates, type RegimeType } from "./types";
+
+/** Display names describe the price pattern. Persist the stable RegimeType keys. */
+export const REGIME_LABELS = Object.freeze({
+  volatile: "Elevated SPY volatility",
+  trendDrawdown: "Sustained SPY drawdown",
+  choppy: "Range-bound reversals",
+  inflationary: "TIP strength relative to TLT",
+  qe: "SPY above trend with low volatility or negative bond correlation",
+  crisis: "Equity selloff stress",
+  newsDriven: "Frequent gaps and outsized moves",
+} as const satisfies Record<RegimeType, string>);
 
 /** Latest confirmed description, with the same history and age counts as a replay. */
 export function describeMarket(data: BenchmarkDataWithDates & MeasurementInput) {
@@ -28,6 +39,7 @@ export function describeMarket(data: BenchmarkDataWithDates & MeasurementInput) 
     date: latest.date,
     version: REGIME_DETECTOR_VERSION,
     usesM2: Boolean(data.m2),
+    labels: REGIME_LABELS,
     flags: confirmed[n - 1]!,
     ages: latest.ages,
     measurements: measurements[n - 1]!,

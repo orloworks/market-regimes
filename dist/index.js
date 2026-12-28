@@ -23,6 +23,7 @@ __export(index_exports, {
   CONFIRMATION_RULES: () => CONFIRMATION_RULES,
   PERCENTILE_HISTORY_DAYS: () => PERCENTILE_HISTORY_DAYS,
   REGIME_DETECTOR_VERSION: () => REGIME_DETECTOR_VERSION,
+  REGIME_LABELS: () => REGIME_LABELS,
   REGIME_TYPES: () => REGIME_TYPES,
   SMA: () => SMA,
   STATE_RULES: () => STATE_RULES,
@@ -976,6 +977,15 @@ function regimeStateSeries(rows, confirmed) {
 
 // src/profile.ts
 var import_nanuquant_ts3 = require("nanuquant-ts");
+var REGIME_LABELS = Object.freeze({
+  volatile: "Elevated SPY volatility",
+  trendDrawdown: "Sustained SPY drawdown",
+  choppy: "Range-bound reversals",
+  inflationary: "TIP strength relative to TLT",
+  qe: "SPY above trend with low volatility or negative bond correlation",
+  crisis: "Equity selloff stress",
+  newsDriven: "Frequent gaps and outsized moves"
+});
 function describeMarket(data) {
   const n = data.dates.length;
   if (n < 757) throw new RangeError("Expected at least 757 closes for confirmed labels");
@@ -998,6 +1008,7 @@ function describeMarket(data) {
     date: latest.date,
     version: REGIME_DETECTOR_VERSION,
     usesM2: Boolean(data.m2),
+    labels: REGIME_LABELS,
     flags: confirmed[n - 1],
     ages: latest.ages,
     measurements: measurements[n - 1]
@@ -1021,6 +1032,7 @@ function measureStrategyRisk(nav, math = defaultMath) {
   CONFIRMATION_RULES,
   PERCENTILE_HISTORY_DAYS,
   REGIME_DETECTOR_VERSION,
+  REGIME_LABELS,
   REGIME_TYPES,
   SMA,
   STATE_RULES,

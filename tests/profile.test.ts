@@ -5,6 +5,7 @@ import {
   dailyReturns,
   describeMarket,
   measureStrategyRisk,
+  REGIME_LABELS,
   REGIME_TYPES,
   REGIME_DETECTOR_VERSION,
 } from "../src";
@@ -28,6 +29,11 @@ describe("confirmed descriptions", () => {
     expect(last.date).toBe(data.dates.at(-1));
     expect(last.ages.volatile).toBe(1);
     expect(Object.keys(last.flags)).toEqual(REGIME_TYPES);
+    expect(last.labels).toBe(REGIME_LABELS);
+    expect(Object.isFrozen(last.labels)).toBe(true);
+    expect(Object.keys(last.labels)).toEqual(REGIME_TYPES);
+    expect(new Set(Object.values(last.labels)).size).toBe(REGIME_TYPES.length);
+    expect(last.labels.newsDriven).toBe("Frequent gaps and outsized moves");
     expect(last.usesM2).toBe(false);
     expect(last.measurements.vix).toBeNull();
   });

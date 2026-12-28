@@ -6,7 +6,9 @@ Start with the [30 state rules](../docs/regime-rules.md), [forecast math](../doc
 |---|---|---|
 | `npm run research:papers` | Public Cboe archives | Recheck selected Giot and Whaley findings |
 | `npm run research:labels` | Benchmark and public series | Audit target windows, stress agreement and time to act |
+| `npm run research:benchmarks` | Benchmark and public series, optional NAV directory | Compare each flag with one simpler rule, then test delayed strategy risk if NAVs are supplied |
 | `npm run research:discourse` | Benchmark, public series and EMV workbook | Compare monthly labels with US newspaper coverage |
+| `npm run research:news` | Benchmark, VIX, announcement archives or a local event file, optional strategy NAVs | Check large technical forecast misses and the timing of warnings |
 | `npm run research:strategies -- "$NAV_DIR"` | Benchmark and private NAVs | Weekly forecast and sizing comparisons |
 | `npm run research:reaction -- "$NAV_DIR"` | Same inputs | Daily episodes, delayed execution and exits |
 | `npm run research:risk -- "$NAV_DIR"` | Same inputs | Five- and 21-session strategy risk |
@@ -32,6 +34,19 @@ Run `npm run research:labels` with the historical benchmark at `tests/testdata/b
 
 The [audit](label_audit.py) writes `research/output/labels.json`. It checks the two reconstructed reference series and both independently computed shock flags, then reports each calibration check, same-close overlap, next-interval overlap at 1/2/5 closes, time remaining for all 30 states and the exploratory 21-return volatility diagnostic. The delay counts both entries and exits. A window with missing decisions fails the audit. Outside windows, unavailable readings drop out of the denominator. It also downloads the [OFR global financial stress index](https://www.financialresearch.gov/financial-stress-index/) and compares each flag against strictly positive readings on matched observation dates. This series is used only for retrospective agreement. See the [results and evaluation scope](../docs/historical-labels.md) and [primary sources](../docs/historical-label-sources.md).
 
+## Single-rule comparisons
+
+Use the historical label archive and its corrections. Run from the project root after activating the research environment. The first command needs no strategy data. The second accepts the same [strategy inputs](#strategy-inputs) as the risk study.
+
+```sh
+npm run research:benchmarks -- --output research/output/market-only.json
+OPENBLAS_NUM_THREADS=1 npm run research:benchmarks -- "$NAV_DIR"
+```
+
+The [script](benchmarks.py) writes `research/output/benchmarks.json` by default. `agreement` contains matched counts and separate reference tables. With NAVs, `strategies` holds private per-strategy results, `aggregate` summarizes eligible comparisons, and `settings` records file hashes, delay and bootstrap settings. An empty target map means the test lacked mature observations or one input was constant. A null gain means the baseline had zero squared error. Keep these files local. Repeating the command replaces its output, so choose a distinct `--output` to preserve a run.
+
+The [design and findings](../docs/label-benchmarks.md) explain why this test scores every matched decision, even when both signals are off. It compares separate models with the same number of inputs. The [risk study](#strategy-risk-forecasts) instead asks what a flag adds to the controls during selected periods. Their uncertainty intervals cover separate families of comparisons.
+
 ## Newspaper agreement
 
 Use the same benchmark as the historical label audit. After activating the environment, run the following commands from the repo root.
@@ -42,6 +57,52 @@ npm run research:discourse
 ```
 
 The [comparison](discourse.py) downloads the [Baker, Bloom, Davis and Kost US newspaper EMV workbook](https://www.policyuncertainty.com/EMV_monthly.html) into the public cache. It drops the two boundary months after market warm-up, excludes months with any missing reading for that flag and pairs each remaining month's active share with one monthly index observation. Topic shares divide the category tracker by overall EMV. The SPY benchmark is the annualized sample standard deviation of returns ending in the month. The report in `research/output/discourse.json` includes the monthly observations, Spearman correlations with average ranks for ties and separate chronological halves. The halves use topic share when available and overall coverage otherwise. Constant series return null. [Interpretation and source limitations](../docs/public-discourse.md) explain why newspaper attention is a retrospective comparison only. No newspaper variable enters a forecast.
+
+## News and forecast misses
+
+Use the historical benchmark described under [strategy inputs](#strategy-inputs). The [replay](news.py) uses only adjusted SPY and TLT closes, Cboe VIX and calendar information as common market inputs. It reads daily technical controls directly from these data. It requires a complete XNYS calendar. Install the additional calendar and spreadsheet dependencies first.
+
+```sh
+python3 -m pip install -r research/news_requirements.txt
+npm run research:news -- --output research/output/news-spy.json
+OPENBLAS_NUM_THREADS=1 npm run research:news -- "$NAV_DIR"
+# Optional private provider export, in place of the public event archives
+npm run research:news -- "$NAV_DIR" --feed /path/to/events.json --output research/output/news-provider.json
+```
+
+The default run caches the [SF Fed event workbook](https://www.frbsf.org/research-and-insights/data-and-indicators/us-monetary-policy-event-study-database/) and ALFRED [CPI](https://alfred.stlouisfed.org/release/downloaddates?rid=10) and [jobs](https://alfred.stlouisfed.org/release/downloaddates?rid=50) release dates. It uses the checked-in [first annual Fed schedules](fomc-plans.csv). Keep the cached originals with the report. Archives may be revised and the ALFRED exports include a retrieval timestamp. The default output `research/output/news.json` includes source hashes, SPY comparisons, aggregate results and private strategy details. Repeating the command replaces its output. The [study design](../docs/news-study.md) explains the separate same-day, advance and post-release tests.
+
+### Input from a separate news service
+
+Pass a local JSON snapshot with one record per revision. Here is a synthetic example.
+
+```json
+{
+  "schema": 1,
+  "coverage": {
+    "2025-01-28": "complete",
+    "2025-01-29": "complete",
+    "2025-01-30": "partial"
+  },
+  "observations": [{
+    "eventId": "example-1",
+    "source": "example",
+    "scope": "US",
+    "topic": "policy",
+    "score": 0.85,
+    "eventAt": "2025-01-29T14:00:00-05:00",
+    "firstPublishedAt": "2025-01-29T14:00:02-05:00",
+    "revisionAt": "2025-01-29T14:00:02-05:00",
+    "receivedAt": "2025-01-29T14:00:11-05:00",
+    "scoredAt": "2025-01-29T14:01:03-05:00"
+  }]
+}
+```
+
+- Supply a prefiltered market universe and one consistent scoring policy. Scope and topic are metadata. The reader pools the selected events into one binary input. A relevance score of at least 0.5 on a zero-to-one scale qualifies. This cutoff is a project choice. The reader does no text classification.
+- A complete session means the feed was operational from the previous close through that close. Complete with no qualifying events means zero. Missing or partial coverage stays unknown. A short file can demonstrate parsing, but training requires at least 504 complete, settled observations after warm-up.
+- Give every timestamp a UTC offset. For each source and event ID, preserve the original event and first publication times. The first eligible close follows or coincides with occurrence, publication, revision, receipt and scoring. At that close the latest eligible revision determines inclusion. Later edits cannot change that decision or count as fresh events. Deduplicate syndicated stories upstream.
+- Only retrospective attribution uses the later of occurrence and first publication. Predictors use actual availability. External files supply no tentative schedules, so the advance tests are omitted. Keep articles, credentials and exports outside Git. The [adapter](news_inputs.py) runs locally and requires no live news process.
 
 ## Strategy inputs
 

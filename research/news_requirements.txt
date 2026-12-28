@@ -1,0 +1,2 @@
+-r forward_requirements.txt
+-r discourse_requirements.txt

@@ -23,6 +23,9 @@ ARCHIVES = {
     "OEX.csv": "https://cdn.cboe.com/api/global/us_indices/daily_prices/OEX_History.csv",
     "OFR-FSI.csv": "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv",
     "EMV_Data.xlsx": "https://www.policyuncertainty.com/media/EMV_Data.xlsx",
+    "USMPD.xlsx": "https://www.frbsf.org/wp-content/uploads/USMPD.xlsx",
+    "release_dates_10.txt": "https://alfred.stlouisfed.org/release/downloaddates?rid=10&ff=txt",
+    "release_dates_50.txt": "https://alfred.stlouisfed.org/release/downloaddates?rid=50&ff=txt",
     "T10YIE.csv": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10YIE&cosd=2003-01-01&coed=2026-04-24",
 }
 

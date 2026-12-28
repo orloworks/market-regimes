@@ -33,6 +33,7 @@
     "research:labels": "npm run build && python3 research/label_audit.py",
     "research:benchmarks": "npm run build && python3 research/benchmarks.py",
     "research:discourse": "npm run build && python3 research/discourse.py",
+    "research:news": "python3 research/news.py",
     "research:strategies": "npm run build && python3 research/evaluate.py",
     "research:reaction": "npm run build && python3 research/reaction.py",
     "research:risk": "npm run build && python3 research/risk.py",

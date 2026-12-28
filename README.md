@@ -11,6 +11,7 @@ Measure market conditions at each close and test whether they help forecast an i
 | Do labels match outside evidence? | [Historical reference sources](docs/historical-label-sources.md) · [Episode and financial stress comparisons](docs/historical-labels.md) |
 | Does each label earn its extra complexity? | [Seven single-rule benchmarks and delayed risk tests](docs/label-benchmarks.md) |
 | Do these words match public discussion? | [US newspaper comparison and tests of what the labels mean](docs/public-discourse.md) |
+| Do announcements disrupt technical forecasts? | [Large forecast misses, advance schedules and post-release risk](docs/news-study.md) · [Replay a timestamped feed](research/README.md#news-and-forecast-misses) |
 | Is there time to act after detection? | [Daily delays, exits and costs](docs/reaction-study.md) · [Weekly results](docs/strategy-results.md) |
 | Can we anticipate strategy losses or volatility? | [Risk results](docs/risk-study.md) · [Timing, math and inference](docs/forecast-math.md) |
 | How can I reproduce the studies? | [Data and commands](research/README.md) · [Record returns](research/README.md#prospective-study) · [Record descriptions and risk](research/README.md#market-descriptions-and-risk-monitor) |
@@ -94,6 +95,8 @@ A day a detector could not read, for example before it has enough history, has `
 The exported `REGIME_LABELS` map also works with saved version 8 records that lack `labels`. The new names leave all gates, severity levels and confirmation periods unchanged. An active flag can persist after the original condition ends. See the [exact rules](docs/regime-rules.md) and [simple benchmarks](docs/label-benchmarks.md).
 
 **`newsDriven` never activated in the corrected historical sample.** Its gate was set on mismatched opening prices. With both prices adjusted the gate stayed closed from July 2002 through April 2026 ([#13](https://github.com/orloworks/market-regimes/issues/13)).
+
+The [news study](docs/news-study.md) uses separate public announcement records. Seven of nine strategies with enough matched dates had more large forecast misses on those days. None of 39 eligible forward-looking comparisons established a reliable predictive advantage. The library works without a news service.
 
 The `qe` and `newsDriven` labels describe market and money-supply proxies. They do not establish a central bank action or news event. `detectAllRegimes` grades the last day by the same rule as the series, without the confirmation days. Give it at least 757 closes so that it can rank against 504 complete readings. `volatile` also ranks volatility within all the history supplied, so its label can still depend on the start date. `detectAllRegimesRaw` and the individual detectors return the ungraded score and gate. See [types and confirmation rules](src/types.ts), [detector logic](src/detectors.ts), [grading](src/grade.ts) and [series logic](src/classify.ts).
 

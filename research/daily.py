@@ -69,8 +69,10 @@ def ridge_forecasts(x, on, y, test, n):
     weight = np.divide(residual, denom, out=np.zeros_like(denom), where=denom > 1e-14)
     extra = by - np.einsum("nik,nij->nkj", xb, beta)
     augmented = baseline[:, None, :] + weight[:, :, None] * extra
-    baseline[:, 1] = np.maximum(0, baseline[:, 1])
-    augmented[:, :, 1] = np.maximum(0, augmented[:, :, 1])
+    # In the multi-target studies column two is move size or drawdown.
+    if y.shape[1] > 1:
+        baseline[:, 1] = np.maximum(0, baseline[:, 1])
+        augmented[:, :, 1] = np.maximum(0, augmented[:, :, 1])
     return my, baseline, augmented
 
 

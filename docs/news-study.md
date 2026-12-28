@@ -54,3 +54,9 @@ For the binary warning, clip the linear estimate to zero through one and use squ
 - The St. Louis Fed's ALFRED archives list [CPI](https://alfred.stlouisfed.org/release/downloaddates?rid=10) and [Employment Situation](https://alfred.stlouisfed.org/release/downloaddates?rid=50) update dates. Their download notes allow revisions and fallback dates. These observations enter retrospective grouping only. We assign a date to that session or the next session on holidays. Exact publication times are unavailable in these files.
 - We use the first full annual schedule for each year, including the [combined 2025 and 2026 announcement](https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm). Later amendments stay out. The replay uses the actual XNYS session calendar, including early closes, and assumes session dates were known. Weekend releases map to the next close.
 - A separate [news service export](../research/README.md#input-from-a-separate-news-service) can replace the public archives. The event must have occurred and been published, received and scored before it can inform a forecast. Missing coverage remains unknown. This replay included no general headline feed, article sentiment or company-specific news.
+
+## Parked extension — unexpected news and surprise magnitude
+
+Could an unexpected headline or the size of a release surprise help predict when a strategy's technical forecast will fail? This remains outside the active study. News collection and sentiment scoring would stay in a separate service.
+
+If revisited, compare first-released figures with expectations recorded before publication. Test unscheduled headlines and sentiment separately. Use only information available by the decision close and compare against both the technical baseline and the existing announcement flag on the same dates. Keep same-day explanations separate from warnings that arrive in time to act.

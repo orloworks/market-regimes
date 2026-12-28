@@ -30,8 +30,14 @@
     "typecheck": "tsc --noEmit",
     "prepare": "tsup",
     "research:papers": "npm run build && python3 research/papers.py",
+    "research:labels": "npm run build && python3 research/label_audit.py",
+    "research:discourse": "npm run build && python3 research/discourse.py",
     "research:strategies": "npm run build && python3 research/evaluate.py",
-    "research:test": "python3 -m unittest discover -s research"
+    "research:reaction": "npm run build && python3 research/reaction.py",
+    "research:risk": "npm run build && python3 research/risk.py",
+    "research:test": "python3 -m unittest discover -s research",
+    "research:forward": "python3 research/forward.py",
+    "research:monitor": "python3 research/monitor.py"
   },
   "dependencies": {
     "nanuquant-ts": "^1.0.0"

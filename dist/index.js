@@ -25,11 +25,13 @@ __export(index_exports, {
   REGIME_DETECTOR_VERSION: () => REGIME_DETECTOR_VERSION,
   REGIME_TYPES: () => REGIME_TYPES,
   SMA: () => SMA,
+  STATE_RULES: () => STATE_RULES,
   averageStreakLength: () => averageStreakLength,
   clamp: () => clamp,
   classifyRegimeSeries: () => classifyRegimeSeries,
   countCrossovers: () => countCrossovers,
   dailyReturns: () => dailyReturns,
+  describeMarket: () => describeMarket,
   detectAllRegimes: () => detectAllRegimes,
   detectAllRegimesRaw: () => detectAllRegimesRaw,
   detectChoppy: () => detectChoppy,
@@ -44,8 +46,10 @@ __export(index_exports, {
   financialTurbulence: () => financialTurbulence,
   impliedVolatilitySeries: () => impliedVolatilitySeries,
   measureRegimeSeries: () => measureRegimeSeries,
+  measureStrategyRisk: () => measureStrategyRisk,
   modifiedRescaledRange: () => modifiedRescaledRange,
   percentileRank: () => percentileRank,
+  regimeStateSeries: () => regimeStateSeries,
   rollingKurtosis: () => rollingKurtosis,
   segmentReturnsByRegime: () => segmentReturnsByRegime,
   severityFromPercentile: () => severityFromPercentile,
@@ -896,6 +900,122 @@ function measureRegimeSeries(input) {
     };
   });
 }
+
+// src/states.ts
+var STATE_RULES = {
+  meanSquare1: ["upperTail", 0.8],
+  meanSquare5: ["upperTail", 0.8],
+  meanSquare22: ["upperTail", 0.8],
+  downsideMeanSquare22: ["upperTail", 0.8],
+  highVolProbability: ["gte", 0.5],
+  vr2: ["lt", 1],
+  vr5: ["lt", 1],
+  vr10: ["lt", 1],
+  vr2Z: ["lte", -1.96],
+  vr5Z: ["lte", -1.96],
+  vr10Z: ["lte", -1.96],
+  modifiedRange: ["lowerTail", 0.8],
+  maGap200: ["lt", 0],
+  logReturn252: ["lt", 0],
+  turbulence: ["upperTail", 0.8],
+  magnitudeSurprise: ["upperTail", 0.8],
+  correlationSurprise: ["gt", 1],
+  vix: ["gt", 30],
+  vixRank504: ["gte", 0.8],
+  vixRecord504: ["gt", 0],
+  vixRunAbove3422: ["gte", 21],
+  breakeven10y: ["gt", 2.5],
+  breakevenChange63: ["gt", 0]
+};
+function testReading(rows, i, field) {
+  const x = rows[i][field];
+  if (x === null || !Number.isFinite(x)) return null;
+  const [op, threshold] = STATE_RULES[field];
+  switch (op) {
+    case "gt":
+      return x > threshold;
+    case "gte":
+      return x >= threshold;
+    case "lt":
+      return x < threshold;
+    case "lte":
+      return x <= threshold;
+    case "upperTail":
+    case "lowerTail": {
+      if (i < 252) return null;
+      let count = 0;
+      for (let j = i - 252; j < i; j++) {
+        const earlier = rows[j][field];
+        if (earlier === null || !Number.isFinite(earlier)) return null;
+        if (op === "upperTail" ? x > earlier : x < earlier) count++;
+      }
+      return count / 252 >= threshold;
+    }
+  }
+}
+function regimeStateSeries(rows, confirmed) {
+  if (confirmed && confirmed.length !== rows.length)
+    throw new RangeError("Mismatched classification length");
+  const fields = Object.keys(STATE_RULES);
+  let previous = {};
+  return rows.map(({ date }, i) => {
+    if (i && date <= rows[i - 1].date) throw new RangeError("Expected increasing measurement dates");
+    const ages = {};
+    function set(name, on) {
+      ages[name] = on === null ? null : on ? (previous[name] ?? 0) + 1 : 0;
+    }
+    for (const name of REGIME_TYPES) {
+      const flag = confirmed?.[i]?.[name];
+      set(name, !flag || flag.unavailable ? null : flag.active);
+    }
+    for (const field of fields) set(field, testReading(rows, i, field));
+    previous = ages;
+    return { date, ages };
+  });
+}
+
+// src/profile.ts
+var import_nanuquant_ts3 = require("nanuquant-ts");
+function describeMarket(data) {
+  const n = data.dates.length;
+  if (n < 757) throw new RangeError("Expected at least 757 closes for confirmed labels");
+  for (const key of ["spy", "qqq", "tlt", "vt", "tip", "gld", "dbc"]) {
+    const asset = data[key];
+    if (asset.prices.length !== n || asset.returns.length !== n - 1 || !Number.isFinite(asset.prices[n - 1]) || asset.prices[n - 1] <= 0)
+      throw new RangeError(`Misaligned or missing ${key} closes`);
+  }
+  for (const key of ["spy", "qqq"]) {
+    const opens = data[key].opens;
+    if (opens.length !== n || !opens.slice(-21).every((x) => Number.isFinite(x) && x > 0))
+      throw new RangeError(`Missing recent ${key} opens`);
+  }
+  if (data.m2 && (data.m2.yoyGrowth.length !== n || !Number.isFinite(data.m2.yoyGrowth[n - 1])))
+    throw new RangeError("Missing latest M2 growth");
+  const measurements = measureRegimeSeries(data);
+  const confirmed = classifyRegimeSeries(data);
+  const latest = regimeStateSeries(measurements, confirmed)[n - 1];
+  return {
+    date: latest.date,
+    version: REGIME_DETECTOR_VERSION,
+    usesM2: Boolean(data.m2),
+    flags: confirmed[n - 1],
+    ages: latest.ages,
+    measurements: measurements[n - 1]
+  };
+}
+var defaultMath = { downsideDeviation: import_nanuquant_ts3.downsideDeviation, maxDrawdown: import_nanuquant_ts3.maxDrawdown, std: import_nanuquant_ts3.std };
+function measureStrategyRisk(nav, math = defaultMath) {
+  if (nav.length < 3 || !nav.every((x) => Number.isFinite(x) && x > 0))
+    throw new RangeError("Expected the entry NAV and at least two subsequent positive closes");
+  const r = nav.slice(1).map((p, i) => (p - nav[i]) / nav[i]);
+  return {
+    downside: math.downsideDeviation(r, { mar: 0, periodsPerYear: 252, annualize: true }),
+    // Include starting capital in the running peak even in nanuquant-ts 1.0.0.
+    drawdown: Math.abs(math.maxDrawdown([0, ...r])),
+    volatility: math.std(r, 1) * Math.sqrt(252),
+    breach5: Number(nav.some((p) => p <= 0.95 * nav[0]))
+  };
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   CONFIRMATION_RULES,
@@ -903,11 +1023,13 @@ function measureRegimeSeries(input) {
   REGIME_DETECTOR_VERSION,
   REGIME_TYPES,
   SMA,
+  STATE_RULES,
   averageStreakLength,
   clamp,
   classifyRegimeSeries,
   countCrossovers,
   dailyReturns,
+  describeMarket,
   detectAllRegimes,
   detectAllRegimesRaw,
   detectChoppy,
@@ -922,8 +1044,10 @@ function measureRegimeSeries(input) {
   financialTurbulence,
   impliedVolatilitySeries,
   measureRegimeSeries,
+  measureStrategyRisk,
   modifiedRescaledRange,
   percentileRank,
+  regimeStateSeries,
   rollingKurtosis,
   segmentReturnsByRegime,
   severityFromPercentile,

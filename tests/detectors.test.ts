@@ -9,6 +9,7 @@ import {
   detectAllRegimes,
 } from "../src/detectors";
 import { dailyReturns } from "../src/helpers";
+import { classifyRegimeSeries } from "../src/classify";
 import type { BenchmarkData } from "../src/types";
 
 function makeFlatData(days: number, price = 100): BenchmarkData {
@@ -63,6 +64,32 @@ function makeCrisisData(days: number): BenchmarkData {
     dbc: { prices: Array(days).fill(100), returns: Array(days - 1).fill(0) },
   };
 }
+
+describe("choppy path sensitivity", () => {
+  it("distinguishes paths with identical return distributions and endpoints", () => {
+    function path(alternate: boolean) {
+      const data = makeFlatData(363);
+      const prices = Array<number>(300).fill(100);
+      for (let cycle = 0; cycle < 3; cycle++) {
+        for (let i = 0; i < 21; i++) {
+          const up = alternate ? i % 2 === 0 : i < 10;
+          const move = i === 20 ? 0 : up ? 0.005 : -0.005;
+          prices.push(prices.at(-1)! * (1 + move));
+        }
+      }
+      data.spy = { prices, opens: prices, returns: dailyReturns(prices) };
+      const dates = prices.map((_, i) => new Date(Date.UTC(2010, 0, i + 1)).toISOString().slice(0, 10));
+      return classifyRegimeSeries({ ...data, dates }).at(-1)!.choppy;
+    }
+    const zigzag = path(true);
+    const grouped = path(false);
+    for (const key of ["netReturn63", "spyVol21"]) {
+      expect(zigzag.signals[key]).toBeCloseTo(grouped.signals[key]!, 12);
+    }
+    expect([zigzag.signals.crossCount, grouped.signals.crossCount]).toEqual([39, 4]);
+    expect([zigzag.severity, grouped.severity]).toEqual(["severe", "off"]);
+  });
+});
 
 describe("detectCrisis", () => {
   it("returns off for flat market", () => {

@@ -25,6 +25,8 @@ interface FetchOptions {
     fredApiKey?: string;
     /** Default true. Dated by publication, but later revisions are included, so unsuitable for historical forecasts. */
     fetchM2?: boolean;
+    /** When supplied, each ETF must have its own final quote on this date before alignment. */
+    requiredLastDate?: string;
 }
 /**
  * Fetch benchmark data from Yahoo Finance for all 7 required tickers.

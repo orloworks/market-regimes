@@ -1,5 +1,6 @@
 import { a as BenchmarkData, R as RegimeType, b as RegimeResult, c as RawReading, S as Severity, B as BenchmarkDataWithDates } from './types-Bhb6SuK8.mjs';
 export { C as CONFIRMATION_RULES, d as REGIME_DETECTOR_VERSION, e as REGIME_TYPES } from './types-Bhb6SuK8.mjs';
+import { downsideDeviation, maxDrawdown, std } from 'nanuquant-ts';
 
 /**
  * Regime detectors — pure functions, zero framework dependencies.
@@ -144,4 +145,97 @@ type RegimeMeasurements = ReturnType<typeof measureRegimeSeries>[number];
 /** P(high variance at t | log returns through t). Refit on the prior 504 observations every 63 sessions. */
 declare function filteredHighVolatility(returns: readonly number[]): (number | null)[];
 
-export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, RawReading, type RegimeMeasurements, RegimeResult, RegimeType, SMA, Severity, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, modifiedRescaledRange, percentileRank, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };
+type Field = Exclude<keyof RegimeMeasurements, "date">;
+/**
+ * Research hypotheses, separate from the estimators. Tail probabilities compare
+ * today's reading with 252 complete PREVIOUS readings, with strict ties.
+ */
+declare const STATE_RULES: {
+    readonly meanSquare1: readonly ["upperTail", 0.8];
+    readonly meanSquare5: readonly ["upperTail", 0.8];
+    readonly meanSquare22: readonly ["upperTail", 0.8];
+    readonly downsideMeanSquare22: readonly ["upperTail", 0.8];
+    readonly highVolProbability: readonly ["gte", 0.5];
+    readonly vr2: readonly ["lt", 1];
+    readonly vr5: readonly ["lt", 1];
+    readonly vr10: readonly ["lt", 1];
+    readonly vr2Z: readonly ["lte", -1.96];
+    readonly vr5Z: readonly ["lte", -1.96];
+    readonly vr10Z: readonly ["lte", -1.96];
+    readonly modifiedRange: readonly ["lowerTail", 0.8];
+    readonly maGap200: readonly ["lt", 0];
+    readonly logReturn252: readonly ["lt", 0];
+    readonly turbulence: readonly ["upperTail", 0.8];
+    readonly magnitudeSurprise: readonly ["upperTail", 0.8];
+    readonly correlationSurprise: readonly ["gt", 1];
+    readonly vix: readonly ["gt", 30];
+    readonly vixRank504: readonly ["gte", 0.8];
+    readonly vixRecord504: readonly ["gt", 0];
+    readonly vixRunAbove3422: readonly ["gte", 21];
+    readonly breakeven10y: readonly ["gt", 2.5];
+    readonly breakevenChange63: readonly ["gt", 0];
+};
+type StateName = Field | RegimeType;
+type StateAges = Record<StateName, number | null>;
+/**
+ * 0 = off, positive = observed active sessions including today, null = unknown.
+ * Supply classifyRegimeSeries results on the same calendar to include the seven flags.
+ * A gap breaks a streak. Age one after a gap is not a verified off-to-on transition.
+ */
+declare function regimeStateSeries(rows: readonly RegimeMeasurements[], confirmed?: readonly Record<RegimeType, {
+    active: boolean;
+    unavailable?: true;
+}>[]): {
+    date: string;
+    ages: StateAges;
+}[];
+
+/** Latest confirmed description, with the same history and age counts as a replay. */
+declare function describeMarket(data: BenchmarkDataWithDates & MeasurementInput): {
+    date: string;
+    version: number;
+    usesM2: boolean;
+    flags: Record<RegimeType, RegimeResult>;
+    ages: StateAges;
+    measurements: {
+        breakeven10y: number | null;
+        breakevenChange63: number | null;
+        turbulence: number | null;
+        magnitudeSurprise: number | null;
+        correlationSurprise: number | null;
+        meanSquare1: number | null;
+        meanSquare5: number | null;
+        meanSquare22: number | null;
+        downsideMeanSquare22: number | null;
+        highVolProbability: number | null;
+        vr2: number | null;
+        vr5: number | null;
+        vr10: number | null;
+        vr2Z: number | null;
+        vr5Z: number | null;
+        vr10Z: number | null;
+        modifiedRange: number | null;
+        maGap200: number | null;
+        logReturn252: number | null;
+        vix: number | null;
+        vixRank504: number | null;
+        vixRecord504: number | null;
+        vixRunAbove3422: number | null;
+        date: string;
+    };
+};
+/** Common subset of the published and workspace NanuQuant packages. */
+interface RiskMath {
+    downsideDeviation: typeof downsideDeviation;
+    maxDrawdown: typeof maxDrawdown;
+    std: typeof std;
+}
+/** Realized risk for one window of closing NAVs, starting with the entry close. */
+declare function measureStrategyRisk(nav: readonly number[], math?: RiskMath): {
+    downside: number;
+    drawdown: number;
+    volatility: number;
+    breach5: number;
+};
+
+export { BenchmarkData, BenchmarkDataWithDates, type MeasurementInput, PERCENTILE_HISTORY_DAYS, RawReading, type RegimeMeasurements, RegimeResult, RegimeType, type RiskMath, SMA, STATE_RULES, Severity, type StateAges, type StateName, averageStreakLength, clamp, classifyRegimeSeries, countCrossovers, dailyReturns, describeMarket, detectAllRegimes, detectAllRegimesRaw, detectChoppy, detectCrisis, detectInflationary, detectNewsDriven, detectQE, detectTrendDrawdown, detectVolatile, excessKurtosis, filteredHighVolatility, financialTurbulence, impliedVolatilitySeries, measureRegimeSeries, measureStrategyRisk, modifiedRescaledRange, percentileRank, regimeStateSeries, rollingKurtosis, segmentReturnsByRegime, severityFromPercentile, turbulenceComponents, variance, varianceRatio };

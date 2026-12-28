@@ -96,6 +96,9 @@ async function fetchBenchmarkData(options = {}) {
   const tickerData = {};
   for (const ticker of TICKERS) {
     tickerData[ticker] = await fetchTicker(ticker, period1, period2);
+    if (options.requiredLastDate && tickerData[ticker].dates.at(-1) !== options.requiredLastDate) {
+      throw new Error(`Expected ${ticker} final quote on ${options.requiredLastDate}`);
+    }
     if (rateLimitMs > 0) {
       await new Promise((r) => setTimeout(r, rateLimitMs));
     }

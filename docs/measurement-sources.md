@@ -4,6 +4,10 @@ Use the [daily measurements](../src/measurements.ts) as competing descriptions o
 
 For the ETF calculations, $r_t=\log(P_t/P_{t-1})$ ends at close $t$. A window of $T$ returns needs $T+1$ positive closes. Write $x_i=r_i-\bar r$ for returns centered on that window and $S=\sum_{i=1}^T x_i^2$. Page numbers below follow the printed pages of each linked version.
 
+## From a statistic to a decision
+
+The [30 rules](regime-rules.md) define each threshold, comparison window and confirmation delay. The [paper audit](paper-audit.md#what-has-been-reproduced) identifies the checks against published numbers. The [forecast equations](forecast-math.md) and [forecast references](forecast-sources.md) describe the separate strategy tests. For a counterexample to treating a name as the underlying event, see the [March 2020 policy announcement](public-discourse.md#an-instructive-disagreement-in-march-2020).
+
 ## Overlapping variance ratios
 
 [Lo and MacKinlay (1988)](https://doi.org/10.1093/rfs/1.1.41), pp. 46–48, equations (10)–(16), use all $T-q+1$ overlapping sums for horizon $1<q<T$, with $T=nq$ in their notation. The finite-sample correction targets the two variance estimates under the constant-variance null. Their ratio can still be biased.
@@ -28,7 +32,7 @@ $$
 
 The second form cancels both sample-size factors. An extra $\sqrt T$ would inflate the statistic. Table 1a, p. 51, uses 1,216 weekly CRSP returns from 1962–85 and $q=2,4,8,16$. At two weeks the equal-weighted index has $VR=1.30$ and $z^*=7.51$.
 
-**Daily use.** `vr2`, `vr5` and `vr10` use all 252 trailing SPY log returns, including when $q$ does not divide 252. A ratio below one suggests negative weighted autocorrelation across lags 1 through $q-1$. It cannot establish price mean reversion. The standard normal reference for `vr2Z`, `vr5Z` and `vr10Z` is asymptotic and applies to each prespecified horizon. Selecting the lowest ratio changes the test. A zero denominator leaves the affected statistic undefined.
+**Daily use.** `vr2`, `vr5` and `vr10` use all 252 trailing SPY log returns, including when $q$ does not divide 252. A ratio below one suggests negative weighted autocorrelation across lags 1 through $q-1$. It cannot establish price mean reversion. The standard normal reference for `vr2Z`, `vr5Z` and `vr10Z` is asymptotic and applies to each prespecified horizon. Selecting the lowest ratio changes the test. A zero denominator leaves the affected statistic undefined. For both variance ratios and modified R/S, the implementation also treats a series as numerically constant when its centered sum of squares is at most $10^{-20}$ times its uncentered sum of squares.
 
 ## Modified rescaled range (R/S)
 
@@ -95,7 +99,7 @@ $$
 D=u^\top\hat\Sigma^{-1}u,\qquad M=(z_1^2+z_2^2)/2,\qquad C=\frac{D/2}{M}.
 $$
 
-[Kinlaw and Turkington, *Correlation surprise*](https://link.springer.com/article/10.1057/jam.2013.27), equations (1)–(5), normalize turbulence by the number of assets. `turbulence` returns Kritzman and Li's $D$, `magnitudeSurprise` returns $M$ and `correlationSurprise` returns $C$. Thus $D=2MC$. The magnitude score ignores cross-covariances. The ratio asks how unusual the joint direction is given the size of the moves. It can be high even on a very quiet day. It is undefined at zero magnitude. A singular or near-singular covariance makes $D$ and $C$ unavailable. The two-ETF universe, daily log returns, window and ridge forecast are project choices. The paper's conditional portfolio experiments use other data and selection rules.
+[Kinlaw and Turkington, *Correlation surprise*](https://link.springer.com/article/10.1057/jam.2013.27), equations (1)–(5), normalize turbulence by the number of assets. `turbulence` returns Kritzman and Li's $D$, `magnitudeSurprise` returns $M$ and `correlationSurprise` returns $C$. Thus $D=2MC$. The magnitude score ignores cross-covariances. The ratio asks how unusual the joint direction is given the size of the moves. It can be high even on a very quiet day. It is undefined at zero magnitude. If the covariance determinant is at most $10^{-12}$ times the product of the two marginal variances, the implementation treats the matrix as singular. A singular or near-singular covariance makes $D$ and $C$ unavailable. The two-ETF universe, daily log returns, window and ridge forecast are project choices. The paper's conditional portfolio experiments use other data and selection rules.
 
 **Worked check.** In Figure 1 both assets have mean zero, 5% volatility and correlation 0.5. A pair of +5% moves gives $M=1$, $D/2=C=2/3$. Reversing the second move to −5% leaves $M=1$ and gives $D/2=C=2$. The [test](../tests/measurements.test.ts) constructs three historical pairs with those exact sample moments and reproduces both published cases. This verifies the algebra and normalization. The weekly strategy exercise is a separate empirical question.
 

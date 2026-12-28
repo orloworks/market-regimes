@@ -6,6 +6,18 @@ This records the original checkout at [7bba3d7](https://github.com/orloworks/mar
 
 The [repo tests](https://github.com/orloworks/market-regimes/blob/7bba3d7676b98c9e888cc6e096cc4c2cf11c48a9/tests/convergence.test.ts#L158-L196) check whether the detectors fire during historical events. The [forecast comparison](#weekly-forecast-comparison) below scores later outcomes. The [paper checks](#two-partial-replications) reproduce selected historical results from the source PDFs. Each exercise answers a different question. Page references are printed journal pages.
 
+## What has been reproduced?
+
+| Evidence | Scope | Check |
+|---|---|---|
+| Historical result | Giot's 15 rank-21 events and four horizon means, Whaley's four sustained runs | [Archive replay](../research/papers.py) |
+| Worked example | Both directions in Kinlaw and Turkington's two-asset illustration | [Normalization and sample moments](measurement-sources.md#stockbond-turbulence-and-its-two-components) |
+| Independent arithmetic | Variance ratios, modified R/S, forward filtering, shock ranks and realized risk | [Estimator tests](../tests/measurements.test.ts), [shock comparison](../research/label_audit.py), [risk parity](../research/test_monitor.py) |
+| Definition and adaptation | Seven labels, 23 state thresholds and the forecast design | [Rule book](regime-rules.md), [mathematics](forecast-math.md), [forecast papers](forecast-sources.md) |
+| External comparisons | Selected dated windows, OFR stress and US newspaper coverage | [Historical audit](historical-labels.md), [language and attention](public-discourse.md) |
+
+The first two rows address specific published results. Correct arithmetic alone does not validate a name, activation threshold or trading decision.
+
 ## Check the forecast date first
 
 The [fetcher](https://github.com/orloworks/market-regimes/blob/7bba3d7676b98c9e888cc6e096cc4c2cf11c48a9/src/fetch.ts#L278-L288) produces *N* prices and *N − 1* returns. Return `i` ends on date `i + 1`. For [date `i`](https://github.com/orloworks/market-regimes/blob/7bba3d7676b98c9e888cc6e096cc4c2cf11c48a9/src/classify.ts#L94-L100), the [classifier takes `i + 1` entries](https://github.com/orloworks/market-regimes/blob/7bba3d7676b98c9e888cc6e096cc4c2cf11c48a9/src/classify.ts#L40-L55) from both arrays, exposing tomorrow's return. I classified the first 25 and then 26 dates of the local benchmark fixture, keeping one fewer return than prices. Adding September 4, 2002 changed September 3's volatile label from severe to off.
@@ -40,7 +52,7 @@ If the intended decision is to reduce exposure, define an adverse event in advan
 
 ## Two partial replications
 
-**Giot, Exhibit 6, rank 21.** From [Cboe’s old VIX archive](https://www.cboe.com/tradable-products/vix/vix-historical-data/) and [OEX closes](https://cdn.cboe.com/api/global/us_indices/daily_prices/OEX_History.csv), align dates, use the preceding 504 common sessions for two years, and identify strict new highs in the original implied volatility index. The 15 signals from August 1994 through January 2003 yield the following mean forward log returns. The paper’s 60-day result differs by 0.00546 percentage point. This is one row, with overlapping outcomes. The other ranks and Newey–West standard errors remain unverified.
+**[Giot, Exhibit 6, rank 21](https://doi.org/10.3905/jpm.2005.500363).** From [Cboe’s old VIX archive](https://www.cboe.com/tradable-products/vix/vix-historical-data/) and [OEX closes](https://cdn.cboe.com/api/global/us_indices/daily_prices/OEX_History.csv), align dates, use the preceding 504 common sessions for two years, and identify strict new highs in the original implied volatility index. The 15 signals from August 1994 through January 2003 yield the following mean forward log returns. The paper’s 60-day result differs by 0.00546 percentage point. This is one row, with overlapping outcomes. The other ranks and Newey–West standard errors remain unverified.
 
 | Sessions | Paper | Recalculated |
 |---:|---:|---:|
